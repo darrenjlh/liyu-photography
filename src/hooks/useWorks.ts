@@ -37,8 +37,29 @@ export function applyMetaOverride(baked: Work[], meta: ProjectMeta[] | null | un
     if (!w) continue // 后台清单比构建新（含已删项目）：跳过
     seen.add(p.folder)
     if (p.hidden) continue
+
+    /** 项目内图片顺序/隐藏：以源文件名为稳定键，跨重新构建也有效 */
+    let images = w.images
+    const files = w._files ?? []
+    if ((p.imageOrder?.length || p.hiddenImages?.length) && files.length === w.images.length) {
+      let pairs = w.images.map((url, i) => ({ url, file: files[i] }))
+      if (p.imageOrder?.length) {
+        const byFile = new Map(pairs.map((pair) => [pair.file, pair]))
+        const ordered = p.imageOrder.map((f) => byFile.get(f)).filter(Boolean) as typeof pairs
+        const orderSet = new Set(p.imageOrder)
+        const rest = pairs.filter((pair) => !orderSet.has(pair.file)) // 新增图兜底：排到末尾
+        pairs = [...ordered, ...rest]
+      }
+      if (p.hiddenImages?.length) {
+        const hiddenSet = new Set(p.hiddenImages)
+        pairs = pairs.filter((pair) => !hiddenSet.has(pair.file))
+      }
+      if (pairs.length) images = pairs.map((pair) => pair.url)
+    }
+
     out.push({
       ...w,
+      images,
       title: p.title?.trim() || w.title,
       titleEn: p.titleEn?.trim() || w.titleEn,
       category: p.category && VALID_CATEGORIES.has(p.category) ? p.category : w.category,

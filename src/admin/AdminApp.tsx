@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Eye, EyeOff, Loader2, RotateCcw, Save } from 'lucide-react'
-import type { Category, ProjectMeta, WorksMetaPayload } from '@/types'
-import { workFolders } from '@/data/works'
+import { Eye, EyeOff, Images, Loader2, RotateCcw, Save } from 'lucide-react'
+import type { Category, ProjectMeta, WorksMetaPayload, Work } from '@/types'
+import { workFolders, works as bakedWorks } from '@/data/works'
 import { ViewToggle } from '@/backstage/ViewToggle'
+import { startPointerDrag, type DragFrame } from './dragSort'
+import { ImageEditor } from './ImageEditor'
 
 /**
  * /admin —— 作品管理后台（站主专用，登录门在 functions/admin.ts）。
  *
- * 能做的事：拖拽/按钮调顺序、下拉改分类、行内改名称地址、隐藏项目。
+ * 能做的事：
+ * · 项目层：拖拽/按钮调顺序、下拉改分类、行内改名称/设计师/地址、隐藏项目
+ * · 图片层：点「图片」进入 Lightroom 式编辑器（拖拽排序、设封面、隐藏单张）
  * 保存 = 整份清单写入 Cloudflare KV，网站与 PDF 刷新即生效，不用重新构建。
- * 图片不上传（二期），新项目仍走导入脚本 + 重新构建。
  */
 
 const CATEGORIES: { value: Category; label: string; labelEn: string }[] = [
@@ -50,13 +53,28 @@ function mergeList(kv: ProjectMeta[] | null): ProjectMeta[] {
   return out
 }
 
+/** 封面缩略图：folder → 构建期第一张图 */
+const coverMap: Record<string, string | undefined> = Object.fromEntries(
+  (bakedWorks as Work[]).map((w) => [w._id, w.images[0]])
+)
+
+interface DragState {
+  index: number
+  offset: number
+  insertion: number
+  indicatorDoc: number
+  containerDoc: number
+}
+
 export default function AdminApp() {
   const [list, setList] = useState<ProjectMeta[] | null>(null)
   const [kvError, setKvError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [save, setSave] = useState<SaveState>({ kind: 'idle' })
-  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
   const baseline = useRef<string>('')
+  const listWrapRef = useRef<HTMLDivElement>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -103,6 +121,32 @@ export default function AdminApp() {
     })
   }, [])
 
+  /** 拖拽把手按下：指针拖拽（无幽灵幻影，边缘自动滚动，松手即落位） */
+  const startRowDrag = useCallback(
+    (i: number, e: React.PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      e.preventDefault()
+      const wrap = listWrapRef.current
+      if (!wrap) return
+      const items = Array.from(wrap.querySelectorAll<HTMLElement>('[data-row]'))
+      if (items.length < 2) return
+      const containerDoc = wrap.getBoundingClientRect().top + window.scrollY
+      startPointerDrag({
+        axis: 'y',
+        scrollEl: null,
+        items,
+        dragIndex: i,
+        pointer: e.clientY,
+        onFrame: (f: DragFrame) => setDrag({ index: i, offset: f.offset, insertion: f.insertion, indicatorDoc: f.indicatorDoc, containerDoc }),
+        onEnd: (ins) => {
+          setDrag(null)
+          if (ins != null && ins !== i) move(i, ins)
+        },
+      })
+    },
+    [move]
+  )
+
   const doSave = useCallback(async (overrideList?: ProjectMeta[]) => {
     if (!list) return
     const payload = overrideList ?? list
@@ -129,10 +173,14 @@ export default function AdminApp() {
 
   const resetAll = useCallback(() => {
     if (!list) return
-    if (!window.confirm('还原为构建期默认（清空所有后台修改：顺序/名称/分类/隐藏全部恢复），确定？')) return
+    if (!window.confirm('还原为构建期默认（清空所有后台修改：顺序/名称/分类/隐藏/图片排序全部恢复），确定？')) return
     void doSave([])
     setList(bakedList())
+    setEditing(null)
   }, [list, doSave])
+
+  const editingIdx = editing ? list?.findIndex((p) => p.folder === editing) ?? -1 : -1
+  const editingMeta = editingIdx >= 0 && list ? list[editingIdx] : null
 
   if (loading || !list) {
     return (
@@ -145,12 +193,12 @@ export default function AdminApp() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-10 border-b border-border/60 bg-background/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-border/60 bg-background/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1100px] flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4">
           <div>
             <h1 className="font-display text-lg tracking-widest">作品管理 WORKS ADMIN</h1>
             <p className="mt-0.5 text-[11px] tracking-wider text-muted-foreground">
-              {list.length} 个项目 · 顺序即网站显示顺序 · 保存后刷新网站立即生效
+              {editing ? `正在编辑图片：${editingMeta?.title ?? editing}` : `${list.length} 个项目 · 顺序即网站显示顺序 · 保存后刷新网站立即生效`}
             </p>
           </div>
           <ViewToggle />
@@ -190,31 +238,48 @@ export default function AdminApp() {
       </header>
 
       <main className="mx-auto max-w-[1100px] px-5 py-6">
-        <div className="space-y-2.5">
-          {list.map((p, i) => (
-            <Row
-              key={p.folder}
-              item={p}
-              index={i}
-              total={list.length}
-              onMove={move}
-              onPatch={(fields) => patch(i, fields)}
-              onDragStart={() => setDragIndex(i)}
-              onDragEnter={() => {
-                if (dragIndex !== null && dragIndex !== i) {
-                  move(dragIndex, i)
-                  setDragIndex(i)
-                }
-              }}
-              onDragEnd={() => setDragIndex(null)}
-              dragging={dragIndex === i}
-            />
-          ))}
-        </div>
-        <p className="mt-8 text-[11px] leading-relaxed text-muted-foreground">
-          提示：隐藏的项目不删除数据，随时可再点眼睛恢复；新导入的项目会自动出现在列表末尾。
-          名称/地点留空则显示构建期默认值。
-        </p>
+        {editing && editingMeta ? (
+          <ImageEditor
+            folder={editing}
+            title={editingMeta.title ?? editing}
+            meta={editingMeta}
+            baked={(bakedWorks as Work[]).find((w) => w._id === editing)}
+            onPatch={(fields) => patch(editingIdx, fields)}
+            onBack={() => setEditing(null)}
+          />
+        ) : (
+          <>
+            <div ref={listWrapRef} className="relative space-y-2.5">
+              {drag && (
+                <div
+                  className="pointer-events-none absolute left-2 right-2 z-20 h-0.5 bg-foreground"
+                  style={{ top: drag.indicatorDoc - drag.containerDoc }}
+                />
+              )}
+              {list.map((p, i) => (
+                <Row
+                  key={p.folder}
+                  item={p}
+                  index={i}
+                  total={list.length}
+                  coverUrl={coverMap[p.folder]}
+                  isDragging={drag?.index === i}
+                  dragOffset={drag?.index === i ? drag.offset : 0}
+                  onMove={move}
+                  onPatch={(fields) => patch(i, fields)}
+                  onEdit={() => setEditing(p.folder)}
+                  onHandleDown={(e) => startRowDrag(i, e)}
+                />
+              ))}
+            </div>
+            <p className="mt-8 text-[11px] leading-relaxed text-muted-foreground">
+              提示：按住行首 ⠿ 上下拖动调顺序（拖到屏幕边缘会自动滚动），▲▼ 也可微调；
+              点「图片」进入单项目编辑（拖缩略图排序、设封面、隐藏单张）；
+              隐藏的项目/图片不删数据，随时可恢复；新导入的项目会自动出现在列表末尾。
+              名称/地点留空则显示构建期默认值。
+            </p>
+          </>
+        )}
       </main>
     </div>
   )
@@ -224,27 +289,32 @@ interface RowProps {
   item: ProjectMeta
   index: number
   total: number
-  dragging: boolean
+  coverUrl?: string
+  isDragging: boolean
+  dragOffset: number
   onMove: (from: number, to: number) => void
   onPatch: (fields: Partial<ProjectMeta>) => void
-  onDragStart: () => void
-  onDragEnter: () => void
-  onDragEnd: () => void
+  onEdit: () => void
+  onHandleDown: (e: React.PointerEvent) => void
 }
 
-function Row({ item, index, total, dragging, onMove, onPatch, onDragStart, onDragEnter, onDragEnd }: RowProps) {
+function Row({ item, index, total, coverUrl, isDragging, dragOffset, onMove, onPatch, onEdit, onHandleDown }: RowProps) {
   const cat = CATEGORIES.find((c) => c.value === item.category) ?? CATEGORIES[0]
   return (
     <div
-      draggable
-      onDragStart={onDragStart}
-      onDragEnter={onDragEnter}
-      onDragEnd={onDragEnd}
-      className={`flex flex-wrap items-center gap-3 border border-border/70 bg-card px-4 py-3 transition-opacity ${
-        dragging ? 'opacity-40' : ''
+      data-row
+      style={isDragging ? { transform: `translateY(${dragOffset}px)`, zIndex: 30, touchAction: 'none' } : undefined}
+      className={`relative flex flex-wrap items-center gap-3 border bg-card px-4 py-3 transition-shadow ${
+        isDragging ? 'z-30 border-foreground/50 shadow-lg ring-1 ring-foreground/40' : 'border-border/70'
       } ${item.hidden ? 'opacity-55' : ''}`}
     >
-      <span className="cursor-grab select-none text-muted-foreground/60" title="拖拽调顺序">⠿</span>
+      <span
+        onPointerDown={onHandleDown}
+        className="cursor-grab select-none touch-none text-muted-foreground/60 active:cursor-grabbing"
+        title="按住拖动调顺序"
+      >
+        ⠿
+      </span>
       <span className="w-6 text-center font-mono text-xs text-muted-foreground">{String(index + 1).padStart(2, '0')}</span>
 
       <div className="flex flex-col gap-0.5">
@@ -262,23 +332,34 @@ function Row({ item, index, total, dragging, onMove, onPatch, onDragStart, onDra
         >▼</button>
       </div>
 
+      {coverUrl ? (
+        <img
+          src={coverUrl}
+          alt=""
+          loading="lazy"
+          className="h-9 w-14 shrink-0 border border-border/60 object-cover"
+        />
+      ) : (
+        <div className="h-9 w-14 shrink-0 border border-dashed border-border/60" />
+      )}
+
       <input
         value={item.title ?? ''}
         onChange={(e) => onPatch({ title: e.target.value })}
         placeholder="项目名"
-        className="min-w-[160px] flex-1 border-b border-transparent bg-transparent px-1 py-1 text-sm outline-none transition-colors focus:border-foreground/40"
+        className="min-w-[140px] flex-1 border-b border-transparent bg-transparent px-1 py-1 text-sm outline-none transition-colors focus:border-foreground/40"
       />
       <input
         value={item.designer ?? ''}
         onChange={(e) => onPatch({ designer: e.target.value })}
         placeholder="设计师 by（可空）"
-        className="min-w-[120px] w-[150px] border-b border-transparent bg-transparent px-1 py-1 text-sm text-muted-foreground outline-none transition-colors focus:border-foreground/40 focus:text-foreground"
+        className="min-w-[110px] w-[140px] border-b border-transparent bg-transparent px-1 py-1 text-sm text-muted-foreground outline-none transition-colors focus:border-foreground/40 focus:text-foreground"
       />
       <input
         value={item.location ?? ''}
         onChange={(e) => onPatch({ location: e.target.value })}
         placeholder="地址（城市 位置，可空）"
-        className="min-w-[140px] w-[180px] border-b border-transparent bg-transparent px-1 py-1 text-sm text-muted-foreground outline-none transition-colors focus:border-foreground/40 focus:text-foreground"
+        className="min-w-[120px] w-[160px] border-b border-transparent bg-transparent px-1 py-1 text-sm text-muted-foreground outline-none transition-colors focus:border-foreground/40 focus:text-foreground"
       />
       <select
         value={cat.value}
@@ -289,7 +370,14 @@ function Row({ item, index, total, dragging, onMove, onPatch, onDragStart, onDra
           <option key={c.value} value={c.value}>{c.label} · {c.labelEn}</option>
         ))}
       </select>
-      <span className="min-w-[80px] text-right font-mono text-[10px] uppercase tracking-wider text-muted-foreground/70">
+      <button
+        onClick={onEdit}
+        className="flex shrink-0 items-center gap-1 border border-border/70 px-2 py-1.5 text-[10px] tracking-wider text-muted-foreground transition-colors hover:border-foreground hover:text-foreground"
+        title="进入图片编辑：排序 / 封面 / 隐藏"
+      >
+        <Images className="h-3.5 w-3.5" /> 图片
+      </button>
+      <span className="min-w-[70px] text-right font-mono text-[10px] uppercase tracking-wider text-muted-foreground/70">
         {item.folder}
       </span>
       <button

@@ -84,6 +84,7 @@ function build(): Built {
       titleEn: meta.titleEn?.trim() || undefined,
       category: meta.category,
       images: list.map((x) => x.url),
+      _files: list.map((x) => x.file),
       description: meta.description?.trim() || undefined,
       location: meta.location?.trim() || undefined,
       year: meta.year?.trim() || undefined,
@@ -104,6 +105,7 @@ function build(): Built {
       title: folder,
       category: 'architecture',
       images: list.map((x) => x.url),
+      _files: list.map((x) => x.file),
     })
   }
 

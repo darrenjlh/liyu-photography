@@ -29,6 +29,8 @@ interface MetaItem {
   designer?: string
   client?: string
   hidden?: boolean
+  imageOrder?: string[]
+  hiddenImages?: string[]
 }
 
 /** 校验清单结构：folder 必填唯一，分类必须合法，整包不超过 512KB（19 个项目实际约 3KB） */
@@ -47,6 +49,16 @@ function sanitize(input: unknown): { ok: true; projects: MetaItem[] } | { ok: fa
     const category = typeof p.category === 'string' && VALID_CATEGORIES.has(p.category) ? p.category : undefined
     const str = (v: unknown, max = 120) =>
       typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined
+    /** 图片文件名列表（顺序/隐藏键）：必须是字符串数组，长度有上限，元素去空白限长 */
+    const fileList = (v: unknown): string[] | undefined => {
+      if (!Array.isArray(v)) return undefined
+      if (v.length > 500) return undefined
+      const out = v
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => s.trim().slice(0, 80))
+        .filter(Boolean)
+      return out.length ? out : undefined
+    }
     out.push({
       folder: folder.slice(0, 120),
       title: str(p.title),
@@ -57,6 +69,8 @@ function sanitize(input: unknown): { ok: true; projects: MetaItem[] } | { ok: fa
       designer: str(p.designer),
       client: str(p.client),
       hidden: p.hidden === true ? true : undefined,
+      imageOrder: fileList(p.imageOrder),
+      hiddenImages: fileList(p.hiddenImages),
     })
   }
   return { ok: true, projects: out }

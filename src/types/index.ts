@@ -16,6 +16,10 @@ export interface ProjectMeta {
   client?: string
   /** true = 网站与 PDF 里都不显示（不删数据，随时可恢复） */
   hidden?: boolean
+  /** 项目内图片顺序（按文件名，如 "01.jpg"；第一个 = 封面/首页）。缺省 = 构建期自然顺序 */
+  imageOrder?: string[]
+  /** 项目内隐藏的图片（按文件名）。隐藏后网站、灯箱、PDF 都不显示 */
+  hiddenImages?: string[]
 }
 /** GET /api/works 的返回结构 */
 export interface WorksMetaPayload {
@@ -48,6 +52,8 @@ export interface Work {
   /** 封面焦点与裁切，用于 object-position 与裁切 */
   coverHotspot?: Hotspot
   coverCrop?: Crop
+  /** 内部字段：与 images 一一对应的源文件名（后台图片排序的稳定键，不参与渲染） */
+  _files?: string[]
 }
 
 export interface SiteConfig {
