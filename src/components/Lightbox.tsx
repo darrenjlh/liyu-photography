@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Work } from '@/types'
 import { optimizeImage, srcSet } from '@/lib/image'
@@ -26,6 +26,28 @@ export function Lightbox({
   const setImage = (i: number) => onImageIndexChange((i + images.length) % images.length)
   const prev = () => setImage(imageIndex - 1)
   const next = () => setImage(imageIndex + 1)
+
+  const src = optimizeImage(images[imageIndex], 2000)
+
+  /**
+   * 切图加载反馈：只要切到新图就立刻置 loading（画面变模糊 + 底部进度条），
+   * 新图加载完成（或已在缓存里）才恢复清晰——避免"以为没点动"的错觉。
+   */
+  const [loading, setLoading] = useState(false)
+  useEffect(() => {
+    let alive = true
+    setLoading(true)
+    const probe = new Image()
+    probe.src = src
+    if (probe.complete) {
+      // 缓存命中：下一帧立即恢复，避免闪烁一次模糊
+      setLoading(false)
+      return
+    }
+    probe.onload = () => { if (alive) setLoading(false) }
+    probe.onerror = () => { if (alive) setLoading(false) }
+    return () => { alive = false }
+  }, [src])
 
   // 预加载前后各一张，切图时不闪空白
   useEffect(() => {
@@ -117,12 +139,23 @@ export function Lightbox({
         onTouchEnd={onTouchEnd}
       >
         <img
-          src={optimizeImage(images[imageIndex], 2000)}
+          src={src}
           srcSet={srcSet(images[imageIndex])}
           sizes="(max-width: 768px) 100vw, 90vw"
           alt={`${work.title} ${imageIndex + 1}`}
-          className="max-h-full max-w-full object-contain"
+          className={`max-h-full max-w-full object-contain transition-[filter,opacity] duration-300 ${
+            loading ? 'scale-[0.99] opacity-40 blur-md' : 'scale-100 opacity-100 blur-0'
+          }`}
         />
+        {loading && (
+          <div
+            className="absolute bottom-4 left-1/2 h-0.5 w-44 -translate-x-1/2 overflow-hidden rounded-full bg-white/15"
+            role="progressbar"
+            aria-label="图片加载中 Loading"
+          >
+            <div className="animate-progress h-full w-1/3 rounded-full bg-white/85" />
+          </div>
+        )}
         {images.length > 1 && (
           <>
             <button onClick={prev} className="absolute left-2 rounded-full border border-white/20 bg-black/30 p-3 text-white/80 transition-colors hover:border-white/60 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white md:left-6" aria-label="上一张 Previous">
