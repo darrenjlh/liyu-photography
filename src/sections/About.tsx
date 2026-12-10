@@ -70,7 +70,6 @@ export function About() {
                   {copied ? '微信号已复制' : `微信 ${s.wechat}（点击复制）`}
                 </button>
               )}
-              <p className="text-[13px] text-muted-foreground">工作地 · {s.location}</p>
             </div>
           </div>
         </div>

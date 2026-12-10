@@ -103,7 +103,7 @@ export function loginPage(error: string | null): Response {
   <div class="card">
     <div class="brand">LEO JIANG</div>
     <div class="sub">栗隅摄影 · STUDIO</div>
-    <div class="title">PDF PORTFOLIO · 作品集生成器</div>
+    <div class="title">STUDIO ACCESS</div>
     ${errHtml}
     <form method="POST" action="/pdf-login">
       <input type="text" name="user" placeholder="账号 USER" autocomplete="username" required />

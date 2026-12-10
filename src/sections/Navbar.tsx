@@ -61,7 +61,6 @@ export function Navbar() {
                 : 'border-white/40 text-white/80 hover:border-white hover:text-white focus-visible:outline-white'
             }`}>
             LOG IN
-            <span className={`text-[11px] uppercase tracking-[0.2em] ${solid ? 'text-muted-foreground' : 'text-white/60'}`}>PDF</span>
           </a>
         </nav>
 
@@ -86,7 +85,6 @@ export function Navbar() {
             <a href="/pdf" onClick={() => setOpen(false)}
               className="flex items-baseline gap-3 py-4 text-base text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-foreground">
               LOG IN
-              <span className="text-xs uppercase tracking-[0.2em] text-muted-foreground">PDF</span>
             </a>
           </nav>
         </div>
