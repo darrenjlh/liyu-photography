@@ -2,13 +2,13 @@
   "projects": [
     {
       "folder": "sales-center",
-      "title": "房产销售中心",
+      "title": "房地产营销展示空间",
       "titleEn": "Sales Center",
       "category": "architecture"
     },
     {
       "folder": "show-flat",
-      "title": "地产精装展示",
+      "title": "房地产展示样板房",
       "titleEn": "Show Flat",
       "category": "architecture"
     },
