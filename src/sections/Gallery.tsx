@@ -11,7 +11,6 @@ const filters: { value: Filter; label: string; labelEn: string }[] = [
   { value: 'architecture', label: '建筑空间', labelEn: 'Architecture' },
   { value: 'food', label: '美食静物', labelEn: 'Food' },
   { value: 'tourism', label: '文旅', labelEn: 'Tourism' },
-  { value: 'landscape', label: '风光', labelEn: 'Landscape' },
   { value: 'event', label: '活动记录', labelEn: 'Event' },
 ]
 

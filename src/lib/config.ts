@@ -14,8 +14,8 @@ export const siteConfig: SiteConfig = {
   brand: '栗隅摄影',
   brandEn: 'LEO JIANG',
   heroName: 'Leo Jiang',
-  heroEyebrow: 'ARCHITECTURE · FOOD · LANDSCAPE · EVENT',
-  heroSubtitle: '建筑空间 · 美食静物 · 风光 · 活动',
+  heroEyebrow: 'ARCHITECTURE · FOOD · TOURISM · EVENT',
+  heroSubtitle: '',
   credential: '视觉中国 / 华盖创意 / 携程 签约摄影师',
   aboutParagraphs: [
     '蒋利豪 Leo Jiang，生于四川。本科休学旅居澳洲一年，在多元文化和不同的生活范式中拓展观察视角，建立个人视觉叙事。2018 年起专职商业摄影，拍摄空间、美食静物与商业活动记录，现居上海。',

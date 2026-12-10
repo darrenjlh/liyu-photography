@@ -32,7 +32,6 @@ const CATEGORY_LABEL: Record<Work['category'], string> = {
   architecture: '建筑空间',
   food: '美食静物',
   tourism: '文旅',
-  landscape: '风光',
   event: '活动记录',
 }
 

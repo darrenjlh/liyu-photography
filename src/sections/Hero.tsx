@@ -31,9 +31,11 @@ export function Hero() {
           {s.heroTitle}
         </h1>
         <div className="animate-fade-up mx-auto mt-10 h-px w-14 bg-white/70" style={{ animationDelay: '0.6s' }} />
-        <p className="animate-fade-up mt-6 inline-block bg-black/25 px-3 py-1 text-sm tracking-[0.3em] text-white backdrop-blur-sm" style={{ animationDelay: '0.75s' }}>
-          {s.heroSubtitle}
-        </p>
+        {s.heroSubtitle && (
+          <p className="animate-fade-up mt-6 inline-block bg-black/25 px-3 py-1 text-sm tracking-[0.3em] text-white backdrop-blur-sm" style={{ animationDelay: '0.75s' }}>
+            {s.heroSubtitle}
+          </p>
+        )}
       </div>
 
       <a href="#about" className="absolute bottom-8 left-1/2 z-10 -translate-x-1/2 text-white/80 transition-colors hover:text-white" aria-label="向下滚动 Scroll down">
