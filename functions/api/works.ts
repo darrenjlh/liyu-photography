@@ -68,7 +68,8 @@ export const onRequestGet: PagesFunction<EnvWithKv> = async ({ env }) => {
   }
   try {
     const raw = await env.WORKS_KV.get(KV_KEY)
-    return json(raw ? { projects: JSON.parse(raw) } : { projects: null })
+    // KV 里存的就是 { projects: [...] } 结构，直接返回，不要再包一层
+    return json(raw ? JSON.parse(raw) : { projects: null })
   } catch {
     return json({ projects: null, error: 'KV_READ_FAILED' })
   }
