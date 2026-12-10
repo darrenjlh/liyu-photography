@@ -105,7 +105,7 @@ const rows = []
 
 let totalImages = 0
 /** gen-webp 生成的 srcset 档位（<名>-1600/-2400.webp）不是独立图片，不计入 */
-const WEBP_VARIANT_RE = /-(1600|2400)\.webp$/i
+const WEBP_VARIANT_RE = /-(400|1600|2400)\.webp$/i
 for (const dir of dirs) {
   const files = readdirSync(join(WORKS_DIR, dir))
     .filter((f) => IMAGE_EXT.has(extname(f).toLowerCase()) && !WEBP_VARIANT_RE.test(f))

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Eye, EyeOff, Star } from 'lucide-react'
 import type { ProjectMeta, Work } from '@/types'
 import { startPointerDrag, type DragFrame } from './dragSort'
@@ -24,6 +24,20 @@ interface Pair {
   file: string
   url: string
   srcset?: string
+}
+
+/** 从 srcset 里挑出不小于 minW 的最小档地址（预取/大图用） */
+function pickFromSrcset(srcset: string | undefined, minW: number): string | undefined {
+  if (!srcset) return undefined
+  let best: { url: string; w: number } | undefined
+  for (const seg of srcset.split(',')) {
+    const [url, w] = seg.trim().split(/\s+/)
+    const width = parseInt(w, 10)
+    if (url && Number.isFinite(width) && width >= minW && (!best || width < best.w)) {
+      best = { url, w: width }
+    }
+  }
+  return best?.url
 }
 
 export function ImageEditor({ folder, title, meta, baked, onPatch, onBack }: ImageEditorProps) {
@@ -118,6 +132,15 @@ export function ImageEditor({ folder, title, meta, baked, onPatch, onBack }: Ima
   const sel = orderedPairs[selected] ?? orderedPairs[0]
   const visibleCount = order.filter((f) => !hidden.has(f)).length
 
+  /** 预取当前图左右各一张的 1600w 档：左右翻看零等待 */
+  useEffect(() => {
+    for (const n of [orderedPairs[selected - 1], orderedPairs[selected + 1]]) {
+      if (!n) continue
+      const img = new Image()
+      img.src = pickFromSrcset(n.srcset, 1600) ?? n.url
+    }
+  }, [selected, orderedPairs])
+
   if (!baked || !pairs.length) {
     return (
       <div className="px-5 py-16 text-center text-sm text-muted-foreground">
@@ -190,11 +213,13 @@ export function ImageEditor({ folder, title, meta, baked, onPatch, onBack }: Ima
         </label>
       </div>
 
-      {/* 上：大图预览 */}
+      {/* 上：大图预览（1600/2400 档，不再拉原图；想看细节点"查看原图"） */}
       <div className="mt-5 flex min-h-[320px] items-center justify-center border border-border/70 bg-black/[0.03] px-4 py-6 md:px-10">
         {sel && (
           <img
             src={sel.url}
+            srcSet={sel.srcset}
+            sizes="(max-width: 768px) 100vw, 60vw"
             alt={sel.file}
             className={`max-h-[52vh] max-w-full object-contain transition-opacity ${hidden.has(sel.file) ? 'opacity-35' : ''}`}
           />
@@ -206,6 +231,15 @@ export function ImageEditor({ folder, title, meta, baked, onPatch, onBack }: Ima
           {selected === 0 && <span className="text-amber-600">★ 当前是封面</span>}
           {hidden.has(sel.file) && <span className="text-red-500">已隐藏（网站不显示）</span>}
           <div className="ml-auto flex gap-2">
+            <a
+              href={sel.url}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1.5 border border-border px-3 py-1.5 transition-colors hover:border-foreground hover:text-foreground"
+              title="在新标签页打开原图（1.6-3MB，PDF 用这个质量）"
+            >
+              查看原图
+            </a>
             <button
               onClick={setCover}
               disabled={selected === 0}
@@ -258,7 +292,7 @@ export function ImageEditor({ folder, title, meta, baked, onPatch, onBack }: Ima
                   sizes="112px"
                   alt={p.file}
                   draggable={false}
-                  loading="lazy"
+                  decoding="async"
                   className={`h-20 w-28 border object-cover transition-opacity ${
                     isHidden ? 'border-dashed border-red-400/70 opacity-35' : 'border-transparent'
                   } ${selected === i ? 'outline outline-2 outline-offset-1 outline-foreground' : ''}`}

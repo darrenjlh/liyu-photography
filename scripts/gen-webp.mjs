@@ -10,7 +10,8 @@ import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 const ROOT = join(process.cwd(), 'src/works')
-const EDGES = [1600, 2400]
+/** 400w = 后台胶卷缩略图专用（112px 格 @3x retina）；1600/2400 = 前台展示 */
+const EDGES = [400, 1600, 2400]
 const QUALITY = 78
 const SKIP_RE = /-(1600|2400)\.webp$/i
 

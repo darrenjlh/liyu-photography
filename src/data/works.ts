@@ -53,8 +53,8 @@ interface Built {
   warnings: string[]
 }
 
-/** 构建期脚本（gen-webp.mjs）按 `<名>-1600.webp` / `<名>-2400.webp` 生成变体 */
-const VARIANT_RE = /-(1600|2400)\.webp$/i
+/** 构建期脚本（gen-webp.mjs）按 `<名>-400/-1600/-2400.webp` 生成变体 */
+const VARIANT_RE = /-(400|1600|2400)\.webp$/i
 
 function build(): Built {
   const warnings: string[] = []
@@ -89,11 +89,17 @@ function build(): Built {
     for (const p of primaries) {
       images.push(p.url)
       const stem = p.file.replace(/\.(jpe?g|png|avif)$/i, '')
+      const v400 = variantByFile.get(`${stem}-400.webp`)
       const v1600 = variantByFile.get(`${stem}-1600.webp`)
       const v2400 = variantByFile.get(`${stem}-2400.webp`)
       srcsets.push(
-        v1600 || v2400
-          ? [v1600 && `${v1600} 1600w`, v2400 && `${v2400} 2400w`, `${p.url} 3000w`]
+        v400 || v1600 || v2400
+          ? [
+              v400 && `${v400} 400w`,
+              v1600 && `${v1600} 1600w`,
+              v2400 && `${v2400} 2400w`,
+              `${p.url} 3000w`,
+            ]
               .filter(Boolean)
               .join(', ')
           : undefined
