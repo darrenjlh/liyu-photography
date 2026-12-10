@@ -1,8 +1,0 @@
-# Cloudflare Pages 配置（git-connected 构建会读取本文件并应用绑定）
-name = "liyu-photography"
-pages_build_output_dir = "dist"
-
-# 作品管理后台的数据存储：/admin 保存的清单写这里，网站与 PDF 实时读取
-[[kv_namespaces]]
-binding = "WORKS_KV"
-id = "1b010aaec1fc46df9054107f14fb0b16"
