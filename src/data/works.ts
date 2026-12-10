@@ -53,6 +53,9 @@ interface Built {
   warnings: string[]
 }
 
+/** 构建期脚本（gen-webp.mjs）按 `<名>-1600.webp` / `<名>-2400.webp` 生成变体 */
+const VARIANT_RE = /-(1600|2400)\.webp$/i
+
 function build(): Built {
   const warnings: string[] = []
   const byFolder = new Map<string, { file: string; url: string }[]>()
@@ -65,7 +68,6 @@ function build(): Built {
     list.push({ file, url })
     byFolder.set(folder, list)
   }
-  for (const list of byFolder.values()) list.sort((a, b) => naturalCompare(a.file, b.file))
 
   const works: Work[] = []
   const claimed = new Set<string>()
@@ -78,13 +80,33 @@ function build(): Built {
       continue
     }
     claimed.add(meta.folder)
+    const all = [...list].sort((a, b) => naturalCompare(a.file, b.file))
+    // 主图 = 非 WebP 变体文件（WebP 只作为 srcset 档位，不当独立图片）
+    const primaries = all.filter((e) => !/\.webp$/i.test(e.file))
+    const variantByFile = new Map(all.filter((e) => VARIANT_RE.test(e.file)).map((e) => [e.file, e.url] as const))
+    const images: string[] = []
+    const srcsets: (string | undefined)[] = []
+    for (const p of primaries) {
+      images.push(p.url)
+      const stem = p.file.replace(/\.(jpe?g|png|avif)$/i, '')
+      const v1600 = variantByFile.get(`${stem}-1600.webp`)
+      const v2400 = variantByFile.get(`${stem}-2400.webp`)
+      srcsets.push(
+        v1600 || v2400
+          ? [v1600 && `${v1600} 1600w`, v2400 && `${v2400} 2400w`, `${p.url} 3000w`]
+              .filter(Boolean)
+              .join(', ')
+          : undefined
+      )
+    }
     works.push({
       _id: meta.folder,
       title: meta.title?.trim() || meta.folder,
       titleEn: meta.titleEn?.trim() || undefined,
       category: meta.category,
-      images: list.map((x) => x.url),
-      _files: list.map((x) => x.file),
+      images,
+      srcsets,
+      _files: primaries.map((p) => p.file),
       description: meta.description?.trim() || undefined,
       location: meta.location?.trim() || undefined,
       year: meta.year?.trim() || undefined,
@@ -96,16 +118,18 @@ function build(): Built {
 
   // 有图但没写进 JSON：照样显示，不让照片静默消失
   for (const [folder, list] of byFolder) {
-    if (claimed.has(folder) || !list.length) continue
+    if (claimed.has(folder)) continue
+    const primaries = list.filter((e) => !/\.webp$/i.test(e.file))
+    if (!primaries.length) continue
     warnings.push(
-      `「${folder}」有 ${list.length} 张图，但 works.json 里没有条目：已临时用文件夹名显示（缺分类，会归到建筑空间），建议补上`
+      `「${folder}」有 ${primaries.length} 张图，但 works.json 里没有条目：已临时用文件夹名显示（缺分类，会归到建筑空间），建议补上`
     )
     works.push({
       _id: folder,
       title: folder,
       category: 'architecture',
-      images: list.map((x) => x.url),
-      _files: list.map((x) => x.file),
+      images: primaries.map((p) => p.url),
+      _files: primaries.map((p) => p.file),
     })
   }
 

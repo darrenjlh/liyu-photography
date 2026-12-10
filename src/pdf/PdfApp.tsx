@@ -544,6 +544,13 @@ export default function PdfApp() {
             >
               返回网站
             </a>
+            <a
+              href="/logout"
+              className="px-1 py-2 text-[11px] tracking-[0.14em] text-muted-foreground transition-colors hover:text-foreground"
+              title="清除通行证并回到网站"
+            >
+              退出 LOG OUT
+            </a>
           </div>
         </div>
       </header>

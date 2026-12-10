@@ -1,3 +1,4 @@
+import { rateLimited, noteFailure } from './login-guard'
 import { COOKIE_NAME, HMAC_MSG, hmacHex, loginPage } from './_auth'
 
 /**
@@ -6,6 +7,9 @@ import { COOKIE_NAME, HMAC_MSG, hmacHex, loginPage } from './_auth'
  * 登录一次后 /pdf 和 /admin 同时放行。
  */
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  const blocked = rateLimited(request)
+  if (blocked) return blocked
+
   const form = await request.formData()
   const user = String(form.get('user') ?? '').trim()
   const pass = String(form.get('pass') ?? '').trim()
@@ -19,6 +23,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   if (user !== envUser || pass !== envPass) {
+    noteFailure(request)
     return loginPage('账号或密码错误 ACCOUNT / PASSWORD NOT MATCH', '/admin-login')
   }
 
@@ -26,7 +31,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   return new Response(null, {
     status: 302,
     headers: {
-      'Set-Cookie': `${COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
+      'Set-Cookie': `${COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800`,
       Location: '/admin',
     },
   })

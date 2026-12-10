@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Images } from 'lucide-react'
 import type { Category, Work } from '@/types'
 import { useWorks } from '@/hooks/useWorks'
-import { focalPosition, optimizeImage, srcSet } from '@/lib/image'
+import { focalPosition, optimizeImage } from '@/lib/image'
 import { Lightbox } from '@/components/Lightbox'
 
 type Filter = Category
@@ -23,7 +23,7 @@ function ProjectRow({ work, index, onOpen }: { work: Work; index: number; onOpen
         <div className={`relative block overflow-hidden bg-card ${flip ? 'md:order-2' : ''}`}>
           <img
             src={optimizeImage(work.images[0], 1400, work.coverCrop)}
-            srcSet={srcSet(work.images[0], work.coverCrop)}
+            srcSet={work.srcsets?.[0]}
             sizes="(max-width: 768px) 100vw, 58vw"
             alt={work.title}
             loading="lazy"

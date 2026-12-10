@@ -28,6 +28,7 @@ interface MetaItem {
   year?: string
   designer?: string
   client?: string
+  description?: string
   hidden?: boolean
   imageOrder?: string[]
   hiddenImages?: string[]
@@ -68,6 +69,7 @@ function sanitize(input: unknown): { ok: true; projects: MetaItem[] } | { ok: fa
       year: str(p.year, 20),
       designer: str(p.designer),
       client: str(p.client),
+      description: str(p.description, 2000),
       hidden: p.hidden === true ? true : undefined,
       imageOrder: fileList(p.imageOrder),
       hiddenImages: fileList(p.hiddenImages),
@@ -106,6 +108,11 @@ export const onRequestPut: PagesFunction<EnvWithKv> = async ({ request, env }) =
   const res = sanitize(body)
   if (!res.ok) return json({ error: 'INVALID', msg: res.msg }, 400)
   try {
+    // 保存前把上一份清单留档到 works-meta-backup：误操作/并发覆盖时可人工回滚
+    const previous = await env.WORKS_KV.get(KV_KEY)
+    if (previous) {
+      await env.WORKS_KV.put(`${KV_KEY}-backup`, previous)
+    }
     await env.WORKS_KV.put(KV_KEY, JSON.stringify({ projects: res.projects }))
     return json({ ok: true, count: res.projects.length })
   } catch {

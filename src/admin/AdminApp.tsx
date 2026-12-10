@@ -39,6 +39,7 @@ function bakedList(): ProjectMeta[] {
     year: f.year,
     designer: f.designer,
     client: f.client,
+    description: f.description,
   }))
 }
 
@@ -179,6 +180,41 @@ export default function AdminApp() {
     setEditing(null)
   }, [list, doSave])
 
+  /** 导出当前清单 JSON（含图片顺序/隐藏/介绍），留档或跨设备迁移 */
+  const exportJson = useCallback(() => {
+    if (!list) return
+    const blob = new Blob([JSON.stringify({ projects: list }, null, 2)], { type: 'application/json' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `works-meta-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }, [list])
+
+  const importInputRef = useRef<HTMLInputElement>(null)
+
+  /** 导入 JSON 清单：校验结构后立即保存（上一份自动进 KV 备份，可回滚） */
+  const importJson = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text()
+        const parsed = JSON.parse(text) as { projects?: unknown }
+        if (!Array.isArray(parsed.projects)) {
+          setSave({ kind: 'error', msg: '导入失败：文件里没有 projects 数组' })
+          return
+        }
+        if (!window.confirm(`导入 ${parsed.projects.length} 个项目的清单并保存？当前清单会自动备份。`)) return
+        const imported = parsed.projects as ProjectMeta[]
+        setList(imported)
+        baseline.current = JSON.stringify(imported)
+        await doSave(imported)
+      } catch {
+        setSave({ kind: 'error', msg: '导入失败：JSON 解析错误' })
+      }
+    },
+    [doSave]
+  )
+
   const editingIdx = editing ? list?.findIndex((p) => p.folder === editing) ?? -1 : -1
   const editingMeta = editingIdx >= 0 && list ? list[editingIdx] : null
 
@@ -203,6 +239,38 @@ export default function AdminApp() {
           </div>
           <ViewToggle />
           <div className="ml-auto flex items-center gap-3">
+            <button
+              onClick={exportJson}
+              className="border border-border px-3 py-2 text-xs tracking-wider text-muted-foreground transition-colors hover:border-foreground hover:text-foreground"
+              title="下载当前清单 JSON 留档"
+            >
+              导出
+            </button>
+            <button
+              onClick={() => importInputRef.current?.click()}
+              className="border border-border px-3 py-2 text-xs tracking-wider text-muted-foreground transition-colors hover:border-foreground hover:text-foreground"
+              title="导入之前导出的 JSON 清单并保存"
+            >
+              导入
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) void importJson(f)
+                e.target.value = ''
+              }}
+            />
+            <a
+              href="/logout"
+              className="px-2 py-2 text-xs tracking-wider text-muted-foreground transition-colors hover:text-foreground"
+              title="清除通行证并回到网站"
+            >
+              退出
+            </a>
             <button
               onClick={resetAll}
               className="flex items-center gap-1.5 border border-border px-3 py-2 text-xs tracking-wider text-muted-foreground transition-colors hover:border-foreground hover:text-foreground"

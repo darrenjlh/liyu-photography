@@ -20,6 +20,8 @@ export interface ProjectMeta {
   imageOrder?: string[]
   /** 项目内隐藏的图片（按文件名）。隐藏后网站、灯箱、PDF 都不显示 */
   hiddenImages?: string[]
+  /** 项目介绍（后台可改，覆盖构建期值） */
+  description?: string
 }
 /** GET /api/works 的返回结构 */
 export interface WorksMetaPayload {
@@ -54,6 +56,8 @@ export interface Work {
   coverCrop?: Crop
   /** 内部字段：与 images 一一对应的源文件名（后台图片排序的稳定键，不参与渲染） */
   _files?: string[]
+  /** 内部字段：与 images 一一对应的 srcset 字符串（WebP 多档位，不参与渲染） */
+  srcsets?: (string | undefined)[]
 }
 
 export interface SiteConfig {

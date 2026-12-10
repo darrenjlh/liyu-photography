@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { X, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Work } from '@/types'
-import { optimizeImage, srcSet } from '@/lib/image'
+import { optimizeImage } from '@/lib/image'
 
 interface LightboxProps {
   work: Work
@@ -140,7 +140,7 @@ export function Lightbox({
       >
         <img
           src={src}
-          srcSet={srcSet(images[imageIndex])}
+          srcSet={work.srcsets?.[imageIndex]}
           sizes="(max-width: 768px) 100vw, 90vw"
           alt={`${work.title} ${imageIndex + 1}`}
           className={`max-h-full max-w-full object-contain transition-[filter,opacity] duration-300 ${

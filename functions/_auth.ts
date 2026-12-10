@@ -47,9 +47,36 @@ function getCookie(request: Request, name: string): string | null {
   return null
 }
 
+/** —— 登录失败限速（进程内存级：每个 isolate 一份，仍能显著抬高爆破成本） —— */
+const FAILURE_WINDOW = 10 * 60 * 1000
+const MAX_FAILURES = 8
+const failures = new Map<string, { count: number; first: number }>()
+
+export function clientIp(request: Request): string {
+  return request.headers.get('CF-Connecting-IP') ?? 'unknown'
+}
+
+/** 该 IP 近期失败次数已达上限：拒绝继续尝试 */
+export function loginBlocked(ip: string): boolean {
+  const rec = failures.get(ip)
+  if (!rec) return false
+  if (Date.now() - rec.first > FAILURE_WINDOW) {
+    failures.delete(ip)
+    return false
+  }
+  return rec.count >= MAX_FAILURES
+}
+
+/** 记一次登录失败 */
+export function recordLoginFailure(ip: string): void {
+  const now = Date.now()
+  const rec = failures.get(ip)
+  if (!rec || now - rec.first > FAILURE_WINDOW) failures.set(ip, { count: 1, first: now })
+  else rec.count += 1
+}
+
 /** 校验通行证：与环境变量重算的 HMAC 比对（环境变量同样 trim，与签发时保持一致） */
-export async function isAuthed(request: Request, env: Env): Promise<boolean> {
-  const envPass = String(env.PDF_PASS ?? '').trim()
+export async function isAuthed(request: Request, env: Env): Promise<boolean> {  const envPass = String(env.PDF_PASS ?? '').trim()
   if (!envPass) return false
   const cookie = getCookie(request, COOKIE_NAME)
   if (!cookie) return false

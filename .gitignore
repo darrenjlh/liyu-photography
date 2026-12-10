@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# gen-webp 生成的 srcset 档位（构建时自动生成，不进仓库）
+src/works/**/*-1600.webp
+src/works/**/*-2400.webp

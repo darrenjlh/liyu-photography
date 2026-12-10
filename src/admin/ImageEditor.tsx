@@ -23,14 +23,19 @@ interface ImageEditorProps {
 interface Pair {
   file: string
   url: string
+  srcset?: string
 }
 
 export function ImageEditor({ folder, title, meta, baked, onPatch, onBack }: ImageEditorProps) {
   /** 构建期图片（文件名 + 地址），按后台已保存的顺序/隐藏初始化本地视图 */
   const pairs = useMemo<Pair[]>(() => {
     if (!baked) return []
-    const base = baked.images.map((url, i) => ({ url, file: baked._files?.[i] ?? `#${i + 1}` }))
-    let out = base
+    const base = baked.images.map((url, i) => ({
+      url,
+      file: baked._files?.[i] ?? `#${i + 1}`,
+      srcset: baked.srcsets?.[i],
+    }))
+    let out: Pair[] = base
     if (meta.imageOrder?.length) {
       const byFile = new Map(base.map((p) => [p.file, p]))
       const ordered = meta.imageOrder.map((f) => byFile.get(f)).filter(Boolean) as Pair[]
@@ -141,6 +146,50 @@ export function ImageEditor({ folder, title, meta, baked, onPatch, onBack }: Ima
         </span>
       </div>
 
+      {/* 项目信息：介绍、年份、客户、英文名 */}
+      <div className="mt-5 border border-border/70 bg-card px-4 py-4">
+        <p className="text-[11px] tracking-[0.22em] text-muted-foreground">项目信息 INFO</p>
+        <div className="mt-3 grid gap-3 md:grid-cols-3">
+          <label className="block text-xs text-muted-foreground">
+            英文名 titleEn
+            <input
+              value={meta.titleEn ?? ''}
+              onChange={(e) => onPatch({ titleEn: e.target.value })}
+              placeholder="如 Sales Center"
+              className="mt-1 w-full border border-border/70 bg-background px-2 py-1.5 text-sm text-foreground outline-none focus:border-foreground/40"
+            />
+          </label>
+          <label className="block text-xs text-muted-foreground">
+            年份 year
+            <input
+              value={meta.year ?? ''}
+              onChange={(e) => onPatch({ year: e.target.value })}
+              placeholder="如 2026"
+              className="mt-1 w-full border border-border/70 bg-background px-2 py-1.5 text-sm text-foreground outline-none focus:border-foreground/40"
+            />
+          </label>
+          <label className="block text-xs text-muted-foreground">
+            客户 client（显示为 for xxx）
+            <input
+              value={meta.client ?? ''}
+              onChange={(e) => onPatch({ client: e.target.value })}
+              placeholder="如 大众点评"
+              className="mt-1 w-full border border-border/70 bg-background px-2 py-1.5 text-sm text-foreground outline-none focus:border-foreground/40"
+            />
+          </label>
+        </div>
+        <label className="mt-3 block text-xs text-muted-foreground">
+          项目介绍 description（卡片与 PDF 用）
+          <textarea
+            value={meta.description ?? ''}
+            onChange={(e) => onPatch({ description: e.target.value })}
+            rows={3}
+            placeholder="留空则使用构建期默认介绍"
+            className="mt-1 w-full border border-border/70 bg-background px-2 py-1.5 text-sm leading-relaxed text-foreground outline-none focus:border-foreground/40"
+          />
+        </label>
+      </div>
+
       {/* 上：大图预览 */}
       <div className="mt-5 flex min-h-[320px] items-center justify-center border border-border/70 bg-black/[0.03] px-4 py-6 md:px-10">
         {sel && (
@@ -205,6 +254,8 @@ export function ImageEditor({ folder, title, meta, baked, onPatch, onBack }: Ima
               >
                 <img
                   src={p.url}
+                  srcSet={p.srcset}
+                  sizes="112px"
                   alt={p.file}
                   draggable={false}
                   loading="lazy"

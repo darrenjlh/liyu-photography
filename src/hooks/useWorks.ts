@@ -38,11 +38,12 @@ export function applyMetaOverride(baked: Work[], meta: ProjectMeta[] | null | un
     seen.add(p.folder)
     if (p.hidden) continue
 
-    /** 项目内图片顺序/隐藏：以源文件名为稳定键，跨重新构建也有效 */
+    /** 项目内图片顺序/隐藏：以源文件名为稳定键，跨重新构建也有效（srcset 跟着图片走） */
     let images = w.images
+    let srcsets = w.srcsets
     const files = w._files ?? []
     if ((p.imageOrder?.length || p.hiddenImages?.length) && files.length === w.images.length) {
-      let pairs = w.images.map((url, i) => ({ url, file: files[i] }))
+      let pairs = w.images.map((url, i) => ({ url, file: files[i], srcset: w.srcsets?.[i] }))
       if (p.imageOrder?.length) {
         const byFile = new Map(pairs.map((pair) => [pair.file, pair]))
         const ordered = p.imageOrder.map((f) => byFile.get(f)).filter(Boolean) as typeof pairs
@@ -54,12 +55,16 @@ export function applyMetaOverride(baked: Work[], meta: ProjectMeta[] | null | un
         const hiddenSet = new Set(p.hiddenImages)
         pairs = pairs.filter((pair) => !hiddenSet.has(pair.file))
       }
-      if (pairs.length) images = pairs.map((pair) => pair.url)
+      if (pairs.length) {
+        images = pairs.map((pair) => pair.url)
+        srcsets = w.srcsets ? pairs.map((pair) => pair.srcset) : undefined
+      }
     }
 
     out.push({
       ...w,
       images,
+      srcsets,
       title: p.title?.trim() || w.title,
       titleEn: p.titleEn?.trim() || w.titleEn,
       category: p.category && VALID_CATEGORIES.has(p.category) ? p.category : w.category,
@@ -67,6 +72,7 @@ export function applyMetaOverride(baked: Work[], meta: ProjectMeta[] | null | un
       year: p.year?.trim() || undefined,
       designer: p.designer?.trim() || undefined,
       client: p.client?.trim() || undefined,
+      description: p.description?.trim() || w.description,
     })
   }
   for (const w of baked) if (!seen.has(w._id)) out.push(w)
