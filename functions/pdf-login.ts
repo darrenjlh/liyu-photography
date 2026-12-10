@@ -3,7 +3,7 @@ import { COOKIE_NAME, HMAC_MSG, hmacHex, loginPage } from './_auth'
 
 /** 处理登录表单提交：核对账号密码，通过就发通行证 Cookie（7 天有效） */
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
-  const blocked = rateLimited(request)
+  const blocked = await rateLimited(request, env)
   if (blocked) return blocked
 
   const form = await request.formData()
@@ -21,7 +21,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   if (user !== envUser || pass !== envPass) {
-    noteFailure(request)
+    await noteFailure(request, env)
     return loginPage('账号或密码错误 ACCOUNT / PASSWORD NOT MATCH')
   }
 

@@ -16,6 +16,11 @@ export interface Env {
   PDF_USER?: string
   /** 后台配置：登录密码 */
   PDF_PASS?: string
+  /** 作品清单/登录限速用的 KV（wrangler.toml 时代已绑定到项目配置） */
+  WORKS_KV?: {
+    get: (key: string) => Promise<string | null>
+    put: (key: string, value: string, opts?: { expirationTtl?: number }) => Promise<void>
+  }
 }
 
 export const COOKIE_NAME = 'pdf_auth'
