@@ -1,0 +1,22 @@
+{
+  "projects": [
+    {
+      "folder": "office-space",
+      "title": "办公空间",
+      "titleEn": "Office Space",
+      "category": "architecture"
+    },
+    {
+      "folder": "sales-center",
+      "title": "房产销售中心",
+      "titleEn": "Sales Center",
+      "category": "architecture"
+    },
+    {
+      "folder": "show-flat",
+      "title": "地产精装展示",
+      "titleEn": "Show Flat",
+      "category": "architecture"
+    }
+  ]
+}

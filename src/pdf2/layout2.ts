@@ -1,0 +1,830 @@
+/**
+ * 作品集版面计算：**按项目分页**，不是一条图流。
+ *
+ * 规则（用户定的）：
+ * - 一个项目按张数自动拆页（每页最多 4 张），页数不设上限，项目之间绝不共用一页；
+ * - 4 张项目默认 1 页；只有"短边 < 42mm"保护触发时才降成 3+1 两页（例外，不是默认）；
+ * - 5–8 张平衡拆成 2 页；9 张以上按页数均分，不留只有一张的废页；
+ * - 每页换一种排布，连续两页不用同一种；同一项目内同一种排布最多 2 次；
+ * - **不用随机**：同样的输入永远得到同样的版面（预览＝最终），
+ *   「换一种排版」只是换起始游标（seed），不是一个随机数。
+ *
+ * 纯逻辑、不碰 DOM：可以用 esbuild 编译后在 node 里离线推演版面。
+ */
+
+export interface LayoutItem {
+  /** 宽高比 w/h */
+  aspect: number
+  /** 不放大上限：按 120DPI 算这张图最多能有多高（mm） */
+  maxHmm: number
+  /** 不放大上限：最多能有多宽（mm） */
+  maxWmm: number
+}
+
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface Placed extends Rect {
+  /** 对应项目内的图片下标 */
+  index: number
+}
+
+export type Corner = 'bl' | 'br' | 'tl' | 'tr'
+
+export interface ProjectPlan {
+  id: string
+  /** 用于提示文案（"XX 项目的第 2 页…"），可缺省 */
+  title?: string
+  items: LayoutItem[]
+}
+
+export interface LayoutOpts {
+  /** 版心宽 */
+  contentW: number
+  /** 版心高 */
+  contentH: number
+  /** 页脚（客户名 + 页码）高度 */
+  footerH: number
+  /** 项目文案区高度 */
+  bandH: number
+  /** 行/列间距 */
+  gutter: number
+  /** 每张图下方的说明高度，0 = 不显示 */
+  captionH: number
+  /** 每页最多几张 */
+  maxPerPage: number
+  /** 每个项目最多几页（默认不限） */
+  maxPagesPerProject?: number
+  /**
+   * 单张照片短边下限（mm）。低于它就认为"排得太小"：
+   * 先换版式；换完仍不达标就把这个情况报出来，不硬塞。
+   */
+  minShort?: number
+  /** 起始游标。同一个 seed 永远得到同一份版面；换个 seed = 换一种排版 */
+  seed?: number
+}
+
+export interface PlannedPage {
+  /** 项目下标（对应传入的 projects 顺序） */
+  project: number
+  pageInProject: number
+  pagesInProject: number
+  /** 项目文案放在哪个角 */
+  corner: Corner
+  /** 本页使用的排布模板名（用于避免连续同构） */
+  shape: string
+  /** 图片区（相对版心左上角） */
+  area: Rect
+  /** 项目文案区（相对版心左上角） */
+  band: Rect
+  /** 本页图片，坐标已换算到版心坐标系 */
+  images: Placed[]
+  /** 本页第一张图在项目内的下标（图注用） */
+  itemOffset: number
+  /** 本页最短边（mm），42mm 保护的实际值 */
+  minShort: number
+  /** 图片占图片区面积的比例（0–1），调试与"版面是否发空"判断用 */
+  fill: number
+  /** 需要站主知道的情况（降级、偏小），没有就是 undefined */
+  notice?: string
+}
+
+/** 短边保护默认值（用户定的 42mm） */
+export const MIN_SHORT_MM = 42
+
+/* ------------------------------------------------------------------ */
+/* 基础排布：一行等高拼满、一列等宽堆叠                                  */
+/* ------------------------------------------------------------------ */
+
+/** 一行（可 1–3 张）：等高、贴边、拼满宽度；被"不放大"限制时居中 */
+function rowOf(
+  items: LayoutItem[],
+  idx: number[],
+  x: number,
+  y: number,
+  w: number,
+  cap: number,
+  gap = 0
+): { rects: Placed[]; h: number } {
+  let sum = 0
+  for (const k of idx) sum += items[k].aspect
+  if (sum <= 0) sum = 1
+
+  // 横向并排也要留同等的间距；先扣掉间距再算行高，比例不变
+  const gaps = gap * Math.max(0, idx.length - 1)
+  let h = Math.max(1, w - gaps) / sum
+  h = Math.min(h, cap)
+  for (const k of idx) h = Math.min(h, items[k].maxHmm, items[k].maxWmm / items[k].aspect)
+
+  const totalW = h * sum + gaps
+  let cx = x + Math.max(0, (w - totalW) / 2)
+  const rects = idx.map((k) => {
+    const ww = h * items[k].aspect
+    const r: Placed = { index: k, x: cx, y, w: ww, h }
+    cx += ww + gap
+    return r
+  })
+  return { rects, h }
+}
+
+/** 一列（可 1–3 张）：等宽堆叠，整体在可用高度内垂直居中 */
+function colOf(
+  items: LayoutItem[],
+  idx: number[],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  gap: number
+): { rects: Placed[] } {
+  let sumInv = 0
+  for (const k of idx) sumInv += 1 / items[k].aspect
+  if (sumInv <= 0) sumInv = 1
+
+  let ww = (h - gap * (idx.length - 1)) / sumInv
+  ww = Math.min(ww, w)
+  for (const k of idx) ww = Math.min(ww, items[k].maxWmm, items[k].maxHmm * items[k].aspect)
+
+  const heights = idx.map((k) => ww / items[k].aspect)
+  const total = heights.reduce((a, b) => a + b, 0) + gap * (idx.length - 1)
+  let cy = y + Math.max(0, (h - total) / 2)
+  const rects = idx.map((k, i) => {
+    const r: Placed = { index: k, x: x + (w - ww) / 2, y: cy, w: ww, h: heights[i] }
+    cy += heights[i] + gap
+    return r
+  })
+  return { rects }
+}
+
+/** 把一张图放进一个格子：等比、居中、不放大 */
+function fitInCell(it: LayoutItem, index: number, cell: Rect): Placed {
+  let w = cell.w
+  let h = w / it.aspect
+  if (h > cell.h) {
+    h = cell.h
+    w = h * it.aspect
+  }
+  if (w > it.maxWmm) {
+    w = it.maxWmm
+    h = w / it.aspect
+  }
+  if (h > it.maxHmm) {
+    h = it.maxHmm
+    w = h * it.aspect
+  }
+  // 最后再收一次：任何分支都不能把图撑出单元格，比例保持不变
+  const fit = Math.min(1, cell.w / w, cell.h / h)
+  w *= fit
+  h *= fit
+  return { index, x: cell.x + (cell.w - w) / 2, y: cell.y + (cell.h - h) / 2, w, h }
+}
+
+/** 把一组矩形整体在高度 H 内垂直居中 */
+function centerV(rects: Placed[], H: number): Placed[] {
+  if (!rects.length) return rects
+  const top = Math.min(...rects.map((r) => r.y))
+  const bottom = Math.max(...rects.map((r) => r.y + r.h))
+  const dy = (H - (bottom - top)) / 2 - top
+  return rects.map((r) => ({ ...r, y: r.y + dy }))
+}
+
+/** 把一组矩形整体在宽度 W 内水平居中 */
+function centerH(rects: Placed[], W: number): Placed[] {
+  if (!rects.length) return rects
+  const left = Math.min(...rects.map((r) => r.x))
+  const right = Math.max(...rects.map((r) => r.x + r.w))
+  const dx = (W - (right - left)) / 2 - left
+  return rects.map((r) => ({ ...r, x: r.x + dx }))
+}
+
+type ShapeFn = (items: LayoutItem[], W: number, H: number, gap: number) => Placed[]
+
+/* ---------------------------- 1 张 ---------------------------- */
+
+const single: ShapeFn = (items, W, H) => {
+  const { rects } = rowOf(items, [0], 0, 0, W, H)
+  return centerV(rects, H)
+}
+
+/* ---------------------------- 2 张 ---------------------------- */
+
+/** 左右并排 */
+const twoSide: ShapeFn = (items, W, H, gap) => {
+  const { rects } = rowOf(items, [0, 1], 0, 0, W, H, gap)
+  return centerV(rects, H)
+}
+
+/** 上下叠放 */
+const twoStack: ShapeFn = (items, W, H, gap) => {
+  const cap = (H - gap) / 2
+  const a = rowOf(items, [0], 0, 0, W, cap)
+  const b = rowOf(items, [1], 0, 0, W, cap)
+  const total = a.h + gap + b.h
+  const y0 = (H - total) / 2
+  return [{ ...a.rects[0], y: y0 }, { ...b.rects[0], y: y0 + a.h + gap }]
+}
+
+/**
+ * 上下叠放·偏：不是 50/50 对半分，而是 62/38。
+ * 2 张的页面只有三种基本排法，若两页连着都是"对半分"就会显得一路平推；
+ * 这个偏分版填充率几乎不掉，但视觉重心明显不同，翻页就有节奏。
+ */
+const twoStackWeighed: ShapeFn = (items, W, H, gap) => {
+  const usable = H - gap
+  const a = rowOf(items, [0], 0, 0, W, usable * 0.62)
+  const b = rowOf(items, [1], 0, 0, W, usable * 0.38)
+  const total = a.h + gap + b.h
+  const y0 = (H - total) / 2
+  return [{ ...a.rects[0], y: y0 }, { ...b.rects[0], y: y0 + a.h + gap }]
+}
+
+/** 一大一小：左边大图撑满高度，右边小图居中（竖构图放 2 张时更透气） */
+const twoBigSmall: ShapeFn = (items, W, H, gap) => {
+  const bigW = (W - gap) * 0.7
+  const smallW = W - gap - bigW
+  const a = rowOf(items, [0], 0, 0, bigW, H)
+  const b = rowOf(items, [1], bigW + gap, 0, smallW, H)
+  return [...centerV(a.rects, H), ...centerV(b.rects, H)]
+}
+
+/* --------------------- 应急：整行叠放（全景专用） --------------------- */
+
+/**
+ * 全景（3:1 这种）塞进左右分栏会被压成窄条，短边掉到 20–30mm。
+ * 这种图唯一正确的排法是**整行叠放**：每张都占满宽度，上下依次排。
+ * 但它不适合普通比例（四张 3:2 会变成长条胶片），所以标为 emergency：
+ * 只有常规版式全都过不了 42mm 时才启用。
+ */
+function rowStack(items: LayoutItem[], W: number, H: number, gap: number, n: number): Placed[] {
+  const ch = (H - gap * (n - 1)) / n
+  return items.slice(0, n).map((it, i) => fitInCell(it, i, { x: 0, y: i * (ch + gap), w: W, h: ch }))
+}
+
+const threeRows: ShapeFn = (items, W, H, gap) => rowStack(items, W, H, gap, 3)
+const fourRows: ShapeFn = (items, W, H, gap) => rowStack(items, W, H, gap, 4)
+
+/* ---------------------------- 3 张 ---------------------------- */
+
+/** 上 1 下 2 */
+const threeTop1: ShapeFn = (items, W, H, gap) => {
+  const a = rowOf(items, [0], 0, 0, W, H * 0.56)
+  const b = rowOf(items, [1, 2], 0, 0, W, H - a.h - gap, gap)
+  const total = a.h + gap + b.h
+  const y0 = (H - total) / 2
+  return [
+    ...a.rects.map((r) => ({ ...r, y: y0 })),
+    ...b.rects.map((r) => ({ ...r, y: y0 + a.h + gap })),
+  ]
+}
+
+/** 上 2 下 1 */
+const threeTop2: ShapeFn = (items, W, H, gap) => {
+  const a = rowOf(items, [0, 1], 0, 0, W, H * 0.5, gap)
+  const b = rowOf(items, [2], 0, 0, W, H - a.h - gap)
+  const total = a.h + gap + b.h
+  const y0 = (H - total) / 2
+  return [
+    ...a.rects.map((r) => ({ ...r, y: y0 })),
+    ...b.rects.map((r) => ({ ...r, y: y0 + a.h + gap })),
+  ]
+}
+
+/** 左 1 大 + 右 2 */
+const threeLeft1: ShapeFn = (items, W, H, gap) => {
+  const lw = W * 0.58
+  const left = colOf(items, [0], 0, 0, lw, H, gap)
+  const right = colOf(items, [1, 2], lw + gap, 0, W - lw - gap, H, gap)
+  return [...left.rects, ...right.rects]
+}
+
+/** 左 2 + 右 1 大 */
+const threeLeft2: ShapeFn = (items, W, H, gap) => {
+  const lw = W * 0.5
+  const left = colOf(items, [0, 1], 0, 0, lw, H, gap)
+  const right = colOf(items, [2], lw + gap, 0, W - lw - gap, H, gap)
+  return [...left.rects, ...right.rects]
+}
+
+/** 横版里的三张竖图：左中右三列，严格对称 */
+const threeCols: ShapeFn = (items, W, H, gap) => {
+  const cw = (W - gap * 2) / 3
+  return items.map((it, i) =>
+    fitInCell(it, i, { x: i * (cw + gap), y: 0, w: cw, h: H })
+  )
+}
+
+/* ---------------------------- 4 张 ---------------------------- */
+
+/** 2×2（四张等分，避免上排压住下排） */
+const fourGrid: ShapeFn = (items, W, H, gap) => {
+  const rowH = (H - gap) / 2
+  const a = rowOf(items, [0, 1], 0, 0, W, rowH, gap)
+  const b = rowOf(items, [2, 3], 0, 0, W, rowH, gap)
+  const total = a.h + gap + b.h
+  const y0 = (H - total) / 2
+  return [
+    ...a.rects.map((r) => ({ ...r, y: y0 })),
+    ...b.rects.map((r) => ({ ...r, y: y0 + a.h + gap })),
+  ]
+}
+
+/** 上 1 大 + 下 3（一大三小） */
+const fourTop1: ShapeFn = (items, W, H, gap) => {
+  const a = rowOf(items, [0], 0, 0, W, H * 0.5)
+  const b = rowOf(items, [1, 2, 3], 0, 0, W, H - a.h - gap, gap)
+  const total = a.h + gap + b.h
+  const y0 = (H - total) / 2
+  return [
+    ...a.rects.map((r) => ({ ...r, y: y0 })),
+    ...b.rects.map((r) => ({ ...r, y: y0 + a.h + gap })),
+  ]
+}
+
+/** 上 3 + 下 1 大（三上一下） */
+const fourTop3: ShapeFn = (items, W, H, gap) => {
+  const b = rowOf(items, [3], 0, 0, W, H * 0.5)
+  const a = rowOf(items, [0, 1, 2], 0, 0, W, H - b.h - gap, gap)
+  const total = a.h + gap + b.h
+  const y0 = (H - total) / 2
+  return [
+    ...a.rects.map((r) => ({ ...r, y: y0 })),
+    ...b.rects.map((r) => ({ ...r, y: y0 + a.h + gap })),
+  ]
+}
+
+/** 左 1 大 + 右 3 */
+const fourLeft1: ShapeFn = (items, W, H, gap) => {
+  const lw = W * 0.56
+  const left = colOf(items, [0], 0, 0, lw, H, gap)
+  const right = colOf(items, [1, 2, 3], lw + gap, 0, W - lw - gap, H, gap)
+  return [...left.rects, ...right.rects]
+}
+
+/**
+ * 左二右二 · 不等宽两列。
+ * 和 2×2 的区别是**两列不同宽**：一边是大图、一边是配图，
+ * 视觉重心偏一侧，翻页时才不会一页页都是"格子"。
+ */
+function unevenCols(items: LayoutItem[], W: number, H: number, gap: number, leftRatio: number): Placed[] {
+  const lw = (W - gap) * leftRatio
+  const rw = W - gap - lw
+  const ch = (H - gap) / 2
+  return [
+    fitInCell(items[0], 0, { x: 0, y: 0, w: lw, h: ch }),
+    fitInCell(items[1], 1, { x: 0, y: ch + gap, w: lw, h: ch }),
+    fitInCell(items[2], 2, { x: lw + gap, y: 0, w: rw, h: ch }),
+    fitInCell(items[3], 3, { x: lw + gap, y: ch + gap, w: rw, h: ch }),
+  ]
+}
+
+/** 左窄右宽 */
+const fourNarrowLeft: ShapeFn = (items, W, H, gap) => unevenCols(items, W, H, gap, 0.38)
+
+/** 左宽右窄 */
+const fourNarrowRight: ShapeFn = (items, W, H, gap) => unevenCols(items, W, H, gap, 0.62)
+
+/**
+ * 横版混排（横图 + 竖图混在一页）：竖图左右并排占满高度、横图在另一侧上下叠。
+ *
+ * 横版图片区很扁（约 267×142mm），2×2 会把竖图压成短边 35mm 的窄条；
+ * 竖图本就该占满高度，横图则上下叠。搜索竖图区宽度占比（20%–80%），
+ * 让四张图的最小短边最大。只在横版（扁页面）且横竖都有时启用，
+ * 纯横/纯竖或竖版退回 2×2，不影响其它页面。
+ */
+const fourMixedOrient: ShapeFn = (items, W, H, gap) => {
+  const tall = items.map((it, i) => ({ it, i })).filter((x) => x.it.aspect < 0.95)
+  const wide = items.map((it, i) => ({ it, i })).filter((x) => x.it.aspect >= 0.95)
+  // 只在横版（扁页面）且横竖混排时启用；纯横/纯竖/竖版退回 2×2
+  if (W <= H || !tall.length || !wide.length) return fourGrid(items, W, H, gap)
+
+  // 竖图左右并排（各占满一整列高度），横图在另一侧上下叠；
+  // 搜索竖图区总宽占比，让四张图的最小短边最大。
+  const build = (tallLeft: boolean): { rects: Placed[]; minShort: number } => {
+    let best: Placed[] = []
+    let bestMin = -1
+    for (let p = 0.2; p <= 0.8; p += 0.01) {
+      const tallW = (W - gap) * p
+      const wideW = W - gap - tallW
+      const tallCellW = (tallW - gap * (tall.length - 1)) / tall.length
+      const wideCellH = (H - gap * (wide.length - 1)) / wide.length
+      const rects: Placed[] = []
+      tall.forEach((x, k) =>
+        rects.push(
+          fitInCell(x.it, x.i, { x: k * (tallCellW + gap), y: 0, w: tallCellW, h: H })
+        )
+      )
+      wide.forEach((x, k) =>
+        rects.push(
+          fitInCell(x.it, x.i, {
+            x: (tallLeft ? tallW + gap : 0),
+            y: k * (wideCellH + gap),
+            w: wideW,
+            h: wideCellH,
+          })
+        )
+      )
+      // 竖图在左时上面已按左摆放；竖图在右需要把横图放左、竖图平移到右侧
+      if (!tallLeft) {
+        for (const r of rects) {
+          if (tall.some((t) => t.i === r.index)) r.x += wideW + gap
+        }
+      }
+      const m = Math.min(...rects.map((r) => Math.min(r.w, r.h)))
+      if (m > bestMin) {
+        bestMin = m
+        best = rects
+      }
+    }
+    return { rects: best, minShort: bestMin }
+  }
+  const a = build(true)
+  const b = build(false)
+  return (b.minShort > a.minShort ? b : a).rects
+}
+
+/* ------------------------------------------------------------------ */
+/* 模板表                                                              */
+/* ------------------------------------------------------------------ */
+
+interface Template {
+  name: string
+  build: ShapeFn
+  /** 应急版式：只在常规版式全都达不到 42mm 时才用 */
+  emergency?: boolean
+  /**
+   * 同构组：镜像/近似同款的版式共用一个组名（如「左二右二·窄/宽」只是宽窄互换，
+   * 视觉上是同一款）。相邻页不同款、同版 ≤2 次都按组检查，防止镜像对连排。
+   * 不填则该版式自成一组（键为版式名）。
+   */
+  group?: string
+}
+
+const TEMPLATES: Record<number, Template[]> = {
+  1: [{ name: '单张', build: single }],
+  2: [
+    { name: '左右并排', build: twoSide },
+    { name: '上下叠放', build: twoStack, group: '上下叠放系' },
+    { name: '上下叠放·偏', build: twoStackWeighed, group: '上下叠放系' },
+    { name: '一大一小', build: twoBigSmall },
+  ],
+  3: [
+    { name: '上一下二', build: threeTop1, group: '上大下二' },
+    { name: '上二下一', build: threeTop2, group: '上大下二' },
+    { name: '左一右二', build: threeLeft1, group: '左大右二' },
+    { name: '左二右一', build: threeLeft2, group: '左大右二' },
+    { name: '三行叠放', build: threeRows, emergency: true },
+  ],
+  4: [
+    { name: '2×2', build: fourGrid, group: '2×2' },
+    { name: '横竖混排', build: fourMixedOrient },
+    { name: '一大三小', build: fourTop1, group: '一大三小' },
+    { name: '三上一下', build: fourTop3, group: '一大三小' },
+    { name: '左一右三', build: fourLeft1 },
+    { name: '左二右二·窄', build: fourNarrowLeft, group: '左二右二' },
+    { name: '左二右二·宽', build: fourNarrowRight, group: '左二右二' },
+    { name: '四行叠放', build: fourRows, emergency: true },
+  ],
+}
+
+/**
+ * 把一个项目的 N 张照片拆成若干页，每页最多 maxPerPage 张。
+ *
+ * - 5–8 张沿用原来的平衡拆法（3+2 / 3+3 / 4+3 / 4+4）；
+ * - 9 张以上按页数均分，避免最后只剩一张的"废页"：
+ *   9→3+3+3，13→4+3+3+3，24→4+4+4+4+4+4。
+ *
+ * maxPages 仍可选（兼容旧调用），默认不限页数。
+ */
+export function splitCounts(n: number, maxPerPage: number, maxPages = Infinity): number[] {
+  if (n <= 0) return []
+  if (n <= maxPerPage) return [Math.min(n, maxPerPage)]
+  if (n <= 8 && maxPerPage === 4) {
+    return [[3, 2], [3, 3], [4, 3], [4, 4]][n - 5]
+  }
+
+  const wanted = Math.ceil(n / maxPerPage)
+  const pages = Math.min(maxPages, wanted)
+  // 均分：base 页 + remainder 页各多一张，全部 ≤ maxPerPage
+  const base = Math.floor(n / pages)
+  const rest = n % pages
+  const counts: number[] = []
+  for (let i = 0; i < pages; i++) {
+    const c = Math.min(maxPerPage, base + (i < rest ? 1 : 0))
+    if (c > 0) counts.push(c)
+  }
+  return counts
+}
+
+/* ------------------------------------------------------------------ */
+/* 单一版式的评估                                                      */
+/* ------------------------------------------------------------------ */
+
+interface Candidate {
+  name: string
+  /** 同构组键：镜像同款共用，防重复检查按组进行 */
+  group: string
+  rects: Placed[]
+  /** 图片占图片区的面积比 */
+  fill: number
+  /** 本页最短边（mm） */
+  minShort: number
+  /** 是否被"不放大"上限卡住过（那种情况短边小是原图小，不是版面问题） */
+  cappedBySource: boolean
+  /** 模板在游标顺序里的位次，用于"平手时听游标" */
+  order: number
+  /** 应急版式（整行叠放）：只在常规版式全都不达标时启用 */
+  emergency: boolean
+}
+
+function evaluate(
+  t: Template,
+  items: LayoutItem[],
+  W: number,
+  H: number,
+  gap: number,
+  order: number
+): Candidate {
+  const rects = t.build(items, W, H, gap)
+  const used = rects.reduce((sum, r) => sum + r.w * r.h, 0)
+  let minShort = Infinity
+  let cappedBySource = false
+  for (const r of rects) {
+    const it = items[r.index]
+    // 宽或高顶到了"不放大"上限：这张图本来就小，短边小不算版面问题
+    const capped = r.w >= it.maxWmm - 0.02 || r.h >= it.maxHmm - 0.02
+    if (capped) cappedBySource = true
+    else minShort = Math.min(minShort, Math.min(r.w, r.h))
+  }
+  return {
+    name: t.name,
+    group: t.group ?? t.name,
+    rects,
+    fill: used / Math.max(1, W * H),
+    minShort: Number.isFinite(minShort) ? minShort : Infinity,
+    cappedBySource,
+    order,
+    emergency: Boolean(t.emergency),
+  }
+}
+
+/**
+ * 这一组图能不能在同一个图片区里排下（短边不低于 minShort）。
+ * 用于 4 张项目的"能不能挤一页"预判。
+ */
+export function fitsInOnePage(
+  items: LayoutItem[],
+  area: { w: number; h: number },
+  gap: number,
+  minShort: number
+): boolean {
+  const list = TEMPLATES[items.length] ?? []
+  return list.some((t) => evaluate(t, items, area.w, area.h, gap, 0).minShort >= minShort - 0.01)
+}
+
+/* ------------------------------------------------------------------ */
+/* 全部页面的规划                                                      */
+/* ------------------------------------------------------------------ */
+
+export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] {
+  const pages: PlannedPage[] = []
+  const minShort = o.minShort ?? MIN_SHORT_MM
+
+  const H = o.contentH - o.footerH
+  const W = o.contentW
+  /** 图片区高度：扣掉文案带和可能的两行图注 */
+  const imgH = H - o.bandH - o.captionH * 2
+
+  const seed = Math.abs(Math.floor(o.seed ?? 0))
+  let shapeCursor = seed
+  let prevShape = ''
+  /** 最近两页用过的模板：同构扣分，让翻页有节奏 */
+  const recentShapes: string[] = []
+
+  /**
+   * 选版式（确定性，无随机数）：
+   *
+   * 1. 常规版式全都不达标（短边 < 42mm）时，才放出"整行叠放"这种应急版式；
+   * 2. 同一项目内同构组最多 2 次（镜像同款合计）；
+   * 3. 42mm 优先：有达标的就不选不达标的；
+   * 4. 填充率为主：只在"最好的一档（相差 ≤6%）"里挑，不为了换花样接受明显更空的版面；
+   *    点了「换一种排版」（seed ≠ 0）时放宽到 15%，让按钮真的有效果；
+   * 5. 这一档里若包含上一页用过的同构组，且档内还有别的组，就换掉它（相邻页不同款，
+   *    按组比对：镜像对「窄/宽」「上/下互换」视觉同款，不许连排）；
+   * 6. 前瞻一步：下一页若只剩一个组能达到 42mm（其余全不达标），而本页还有别的组可选，
+   *    本页就避开它——否则下一页会被迫连排同款（42mm 硬底线 > 相邻不同款 > 填充率）；
+   * 7. 档内按 seed 轮转起点 —— 这就是"换起始游标"。
+   */
+  const pickTemplate = (
+    count: number,
+    items: LayoutItem[],
+    area: Rect,
+    usage: Map<string, number>,
+    nextItems: LayoutItem[] | null
+  ): Candidate => {
+    const list = TEMPLATES[count] ?? TEMPLATES[1]
+
+    // 指定的对称版式：
+    // 横版 + 恰好三张竖图 → 左中右三列；
+    // 竖版 + 恰好三张横图 → 上中下三行。
+    // 唯一例外：上一页刚用过同款时落回常规选款，避免连续两页完全一样。
+    // 42mm 提示不在这里做：planBook 统一用 tpl.minShort 生成 notice，对称版式同样覆盖。
+    const landscapePage = area.w > area.h
+    const allPortrait = count === 3 && items.every((it) => it.aspect < 0.95)
+    const allLandscape = count === 3 && items.every((it) => it.aspect > 1.05)
+    if ((landscapePage && allPortrait) || (!landscapePage && allLandscape)) {
+      const name = landscapePage ? '左中右·对称' : '上中下·对称'
+      if (name !== prevShape) {
+        const tpl: Template = { name, build: landscapePage ? threeCols : threeRows }
+        const c = evaluate(tpl, items, area.w, area.h, o.gutter, 0)
+        usage.set(c.group, (usage.get(c.group) ?? 0) + 1)
+        return c
+      }
+    }
+
+    const all: Candidate[] = list.map((t, k) =>
+      evaluate(t, items, area.w, area.h, o.gutter, k)
+    )
+
+    // 1) 常规版式够不够 42mm？不够才允许应急的整行叠放
+    const normal = all.filter((c) => !c.emergency)
+    const normalFits = normal.some((c) => c.minShort >= minShort - 0.01)
+    let pool = all.filter((c) => !c.emergency || !normalFits)
+
+    // 2) 同一项目内同版式最多 2 次（按同构组计：镜像同款合计，不分开算）
+    const fresh = pool.filter((c) => (usage.get(c.group) ?? 0) < 2)
+    if (fresh.length) pool = fresh
+
+    // 3) 短边 42mm 优先
+    const bigEnough = pool.filter((c) => c.minShort >= minShort - 0.01)
+    if (bigEnough.length) pool = bigEnough
+
+    // 4) 相邻页不同款：**硬规则**，只要还有别的版式就换掉上一页那一款。
+    //    按同构组比对——「左二右二·窄/宽」这类镜像对视觉上是同一款，不许连排。
+    //    版式池里每种张数都至少有 3 个组，且都有"填充率接近"的替代
+    //    （2 张有 上下叠放系 / 一大一小 / 左右并排），所以换款不必牺牲版面。
+    const offPrev = pool.filter((c) => c.group !== prevShape)
+    let finalTier = offPrev.length ? offPrev : pool
+
+    // 5.5) 前瞻一步：下一页只剩一个组能达到 42mm 时，本页避开它（若本页还有别的组）。
+    //      不看这一步，就会出现"本页占了下一页唯一的路，两页连排同款"。
+    if (nextItems && nextItems.length) {
+      const forcedNext = new Set<string>()
+      const landscapeNext = area.w > area.h
+      const allPortraitNext =
+        nextItems.length === 3 && nextItems.every((it) => it.aspect < 0.95)
+      const allLandscapeNext =
+        nextItems.length === 3 && nextItems.every((it) => it.aspect > 1.05)
+      if ((landscapeNext && allPortraitNext) || (!landscapeNext && allLandscapeNext)) {
+        // 下一页会走对称版式的指定通道，组是确定的
+        forcedNext.add(landscapeNext ? '左中右·对称' : '上中下·对称')
+      } else {
+        const nl = TEMPLATES[nextItems.length] ?? TEMPLATES[1]
+        const evals = nl.map((t) => evaluate(t, nextItems, area.w, area.h, o.gutter, 0))
+        const normalNext = evals.filter((c) => !c.emergency)
+        const normalNextFits = normalNext.some((c) => c.minShort >= minShort - 0.01)
+        for (const c of evals) {
+          if (c.emergency && normalNextFits) continue
+          if (c.minShort >= minShort - 0.01) forcedNext.add(c.group)
+        }
+      }
+      if (forcedNext.size === 1) {
+        const blocked = [...forcedNext][0]
+        // 组已被本页用到 2 次上限时，下一页本来就用不了它，无需避开
+        const avoid =
+          (usage.get(blocked) ?? 0) < 2 ? finalTier.filter((c) => c.group !== blocked) : finalTier
+        if (avoid.length) finalTier = avoid
+      }
+    }
+
+    // 6) 档内按 seed 轮转
+    const len = list.length
+    const rotate = (k: number) => ((k - seed) % len + len) % len
+    // 默认几乎只看填充率（差 2% 以上就按填充率）；
+    // 点了「换一种排版」（seed > 0）时放宽到 10%，让按钮真的能换出不同的版面，
+    // 代价是可能比最优版空 8–9 个百分点，用户再点几下就能换回来。
+    const tie = seed > 0 ? 0.1 : 0.02
+    const ranked = [...finalTier].sort((a, b) => {
+      const diff = b.fill - a.fill
+      if (Math.abs(diff) > tie) return diff
+      return rotate(a.order) - rotate(b.order)
+    })
+    const best = ranked[0]
+
+    shapeCursor += 1
+    usage.set(best.group, (usage.get(best.group) ?? 0) + 1)
+    recentShapes.unshift(best.group)
+    recentShapes.length = Math.min(recentShapes.length, 2)
+    return best
+  }
+
+  projects.forEach((p, pi) => {
+    if (!p.items.length) return
+    const usage = new Map<string, number>()
+    const n = p.items.length
+    const probe: Rect = { x: 0, y: 0, w: W, h: imgH }
+
+    let counts = splitCounts(n, o.maxPerPage, o.maxPagesPerProject)
+
+    /**
+     * 42mm 保护对"4 张挤一页"的唯一例外：
+     * 4 张按 4 张排怎么都小于 42mm 时，降成 3+1 两页（不是默认，是被逼的）。
+     *
+     * 但只有在"拆开真的能变大"时才拆：6:1 这种超宽图拆成 3+1 每张还是 30mm，
+     * 拆了只会多一页还更难看，所以那种情况保持一页、如实报短边不足。
+     */
+    let splitFrom4 = false
+    if (counts.length === 1 && n === 4 && !fitsInOnePage(p.items, probe, o.gutter, minShort)) {
+      if (fitsInOnePage(p.items.slice(0, 3), probe, o.gutter, minShort)) {
+        counts = [3, 1]
+        splitFrom4 = true
+      }
+    }
+
+    let offset = 0
+    counts.forEach((count, pj) => {
+      // 项目信息固定右下角，不再轮换
+      const corner: Corner = 'br'
+      const isTop = false
+      const area: Rect = isTop ? { x: 0, y: o.bandH, w: W, h: imgH } : { x: 0, y: 0, w: W, h: imgH }
+      const band: Rect = isTop
+        ? { x: 0, y: 0, w: W, h: o.bandH }
+        : { x: 0, y: H - o.bandH, w: W, h: o.bandH }
+
+      const items = p.items.slice(offset, offset + count)
+      // 下一页的图（同项目内）：供选款前瞻，避免本页把下一页唯一可行的组占掉
+      const nextCount = pj + 1 < counts.length ? counts[pj + 1] : 0
+      const nextItems =
+        nextCount > 0 && offset + count + nextCount <= p.items.length
+          ? p.items.slice(offset + count, offset + count + nextCount)
+          : null
+      const tpl = pickTemplate(count, items, area, usage, nextItems)
+      prevShape = tpl.group
+
+      const rects = tpl.rects.map((r) => ({ ...r, x: r.x + area.x, y: r.y + area.y }))
+
+      // 一页只报一条提示
+      let notice: string | undefined
+      const short = Number.isFinite(tpl.minShort) ? Math.round(tpl.minShort) : null
+      const name = p.title ? `「${p.title}」` : ''
+      if (short !== null && short < minShort - 0.5) {
+        // 找出最吃亏的那张，报它的真实比例，站主才知道该怎么处理
+        let worst = { short: Infinity, aspect: 0 }
+        for (const r of rects) {
+          const m = Math.min(r.w, r.h)
+          if (m < worst.short) worst = { short: m, aspect: items[r.index].aspect }
+        }
+        const ratio = worst.aspect >= 1 ? `${worst.aspect.toFixed(1)}:1` : `1:${(1 / worst.aspect).toFixed(1)}`
+        if (rects.length === 1) {
+          notice = `${name}这张图比例极端（${ratio}），单独一页也只有 ${short}mm 高：建议裁到 3:1 以内，或改横版`
+        } else {
+          const where = counts.length > 1 ? `第 ${pj + 1} 页` : ''
+          notice = `${name}${where}有一张（${ratio}）短边只有 ${short}mm（低于 ${minShort}mm）：这一页张数已满，可减图或换版式`
+        }
+      }
+      if (splitFrom4 && pj === 0) {
+        notice = `${name}4 张排一页时最小短边不足 ${minShort}mm，已改用 3+1 两页（预览里可核对）`
+      }
+
+      pages.push({
+        project: pi,
+        pageInProject: pj,
+        pagesInProject: counts.length,
+        corner,
+        shape: tpl.name,
+        area,
+        band,
+        images: rects,
+        itemOffset: offset,
+        minShort: short ?? 0,
+        fill: tpl.fill,
+        notice,
+      })
+
+      offset += count
+    })
+  })
+
+  return pages
+}
+
+/** 一页图片区实际占多高（调试/校验用） */
+export function usedHeight(page: PlannedPage): number {
+  if (!page.images.length) return 0
+  const top = Math.min(...page.images.map((r) => r.y))
+  const bottom = Math.max(...page.images.map((r) => r.y + r.h))
+  return bottom - top
+}
+
+/** 水平居中用的占宽（调试/校验用） */
+export function usedWidth(page: PlannedPage): number {
+  if (!page.images.length) return 0
+  const left = Math.min(...page.images.map((r) => r.x))
+  const right = Math.max(...page.images.map((r) => r.x + r.w))
+  return right - left
+}
+
+export { centerH, centerV }
