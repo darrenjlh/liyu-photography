@@ -48,7 +48,7 @@ function getCookie(request: Request, name: string): string | null {
 }
 
 /** 校验通行证：与环境变量重算的 HMAC 比对（环境变量同样 trim，与签发时保持一致） */
-async function isAuthed(request: Request, env: Env): Promise<boolean> {
+export async function isAuthed(request: Request, env: Env): Promise<boolean> {
   const envPass = String(env.PDF_PASS ?? '').trim()
   if (!envPass) return false
   const cookie = getCookie(request, COOKIE_NAME)
@@ -57,8 +57,8 @@ async function isAuthed(request: Request, env: Env): Promise<boolean> {
   return cookie === expected
 }
 
-/** 登录页（品牌风格，自包含 HTML，无外部依赖） */
-export function loginPage(error: string | null): Response {
+/** 登录页（品牌风格，自包含 HTML，无外部依赖）。action 可指向不同登录端点（/pdf 或 /admin 共用样式） */
+export function loginPage(error: string | null, action = '/pdf-login'): Response {
   const errHtml = error ? `<p class="err">${error}</p>` : ''
   const html = `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -105,7 +105,7 @@ export function loginPage(error: string | null): Response {
     <div class="sub">栗隅摄影 · STUDIO</div>
     <div class="title">STUDIO ACCESS</div>
     ${errHtml}
-    <form method="POST" action="/pdf-login">
+    <form method="POST" action="${action}">
       <input type="text" name="user" placeholder="账号 USER" autocomplete="username" required />
       <input type="password" name="pass" placeholder="密码 PASSWORD" autocomplete="current-password" required />
       <button type="submit">LOG IN</button>
@@ -120,10 +120,10 @@ export function loginPage(error: string | null): Response {
   })
 }
 
-/** 没登录时：把 /pdf 的静态资源挡在门后；已登录则放行 */
-export async function gate(request: Request, env: Env): Promise<Response> {
+/** 没登录时：把受保护页面的静态资源挡在门后；已登录则放行。action 指定登录表单提交到哪个端点 */
+export async function gate(request: Request, env: Env, action = '/pdf-login'): Promise<Response> {
   if (await isAuthed(request, env)) {
     return env.ASSETS.fetch(request)
   }
-  return loginPage(null)
+  return loginPage(null, action)
 }

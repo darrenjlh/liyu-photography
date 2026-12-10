@@ -29,6 +29,8 @@ export default defineConfig({
         main: path.resolve(__dirname, "index.html"),
         // 管理员用的作品集 PDF 生成页，不进主导航，可 noindex
         pdf: path.resolve(__dirname, "pdf.html"),
+        // 作品管理后台（/admin，登录门在 functions/admin.ts）
+        admin: path.resolve(__dirname, "admin.html"),
       },
     },
   },
