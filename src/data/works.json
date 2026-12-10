@@ -107,6 +107,11 @@
       "title": "上海乐高乐园",
       "category": "tourism",
       "client": "大众点评"
+    },
+    {
+      "folder": "yunshang-resort",
+      "title": "云上草原度假区",
+      "category": "tourism"
     }
   ]
 }
