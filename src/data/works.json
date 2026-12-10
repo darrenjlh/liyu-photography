@@ -1,12 +1,6 @@
 {
   "projects": [
     {
-      "folder": "office-space",
-      "title": "办公空间",
-      "titleEn": "Office Space",
-      "category": "architecture"
-    },
-    {
       "folder": "sales-center",
       "title": "房产销售中心",
       "titleEn": "Sales Center",
@@ -17,6 +11,102 @@
       "title": "地产精装展示",
       "titleEn": "Show Flat",
       "category": "architecture"
+    },
+    {
+      "folder": "xintai-center",
+      "title": "信泰创新中心",
+      "category": "architecture",
+      "location": "南京"
+    },
+    {
+      "folder": "jumeng-office",
+      "title": "聚梦天地-办公",
+      "category": "architecture",
+      "location": "上海 徐汇"
+    },
+    {
+      "folder": "bakerhughes",
+      "title": "贝克休斯Baker Hughes",
+      "category": "architecture",
+      "location": "上海"
+    },
+    {
+      "folder": "garena",
+      "title": "Garena",
+      "category": "architecture",
+      "location": "上海 漕河泾"
+    },
+    {
+      "folder": "uhome",
+      "title": "UHOME尔家",
+      "category": "architecture",
+      "location": "上海"
+    },
+    {
+      "folder": "sihe",
+      "title": "四和",
+      "category": "food",
+      "location": "上海"
+    },
+    {
+      "folder": "shitang",
+      "title": "拾堂·闽潮大排档",
+      "category": "food",
+      "location": "上海"
+    },
+    {
+      "folder": "qiyueshi",
+      "title": "七月柿",
+      "category": "food",
+      "location": "上海 恒隆广场"
+    },
+    {
+      "folder": "gaga",
+      "title": "gaga恒基旭辉店",
+      "category": "food",
+      "location": "上海"
+    },
+    {
+      "folder": "lusfen",
+      "title": "Lusfěn陆丝芬",
+      "category": "food",
+      "location": "上海"
+    },
+    {
+      "folder": "murmur-table",
+      "title": "Murmur Table",
+      "category": "food",
+      "location": "上海"
+    },
+    {
+      "folder": "who-chairs",
+      "title": "Who Chairs",
+      "category": "food",
+      "location": "上海"
+    },
+    {
+      "folder": "bluefrog-x",
+      "title": "蓝蛙X臻选",
+      "category": "food",
+      "location": "杭州 嘉里中心"
+    },
+    {
+      "folder": "ai-cinema",
+      "title": "AI CINEMA",
+      "category": "architecture",
+      "location": "上海 新天地东台里"
+    },
+    {
+      "folder": "jing-studio",
+      "title": "景Studio",
+      "category": "architecture",
+      "location": "杭州 城西银泰"
+    },
+    {
+      "folder": "legoland",
+      "title": "上海乐高乐园",
+      "category": "tourism",
+      "client": "大众点评"
     }
   ]
 }

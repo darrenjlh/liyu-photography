@@ -65,7 +65,7 @@ if (!existsSync(MANIFEST)) {
   console.error(`找不到清单文件：${MANIFEST}`)
   process.exit(1)
 }
-const CATEGORIES = ['architecture', 'food', 'landscape', 'event']
+const CATEGORIES = ['architecture', 'food', 'tourism', 'landscape', 'event']
 
 let meta = []
 try {

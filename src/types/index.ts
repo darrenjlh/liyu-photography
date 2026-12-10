@@ -1,4 +1,4 @@
-export type Category = 'architecture' | 'food' | 'landscape' | 'event'
+export type Category = 'architecture' | 'food' | 'tourism' | 'landscape' | 'event'
 
 /** Sanity 图片焦点（0–1 的相对坐标） */
 export interface Hotspot { x: number; y: number }
