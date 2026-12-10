@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Work } from '@/types'
 import { useSiteSettings } from '@/hooks/useSiteSettings'
 import { useWorks } from '@/hooks/useWorks'
+import { ViewToggle } from '@/backstage/ViewToggle'
 import {
   buildFilename,
   downloadBlob,
@@ -535,12 +536,15 @@ export default function PdfApp() {
               按项目分页 · 仅在本机浏览器完成 · 图片不会上传
             </p>
           </div>
-          <a
-            href="/"
-            className="shrink-0 border border-border px-3.5 py-2 text-[11px] tracking-[0.14em] text-foreground/70 transition-colors hover:border-foreground/40 hover:text-foreground"
-          >
-            返回网站
-          </a>
+          <div className="flex shrink-0 items-center gap-3">
+            <ViewToggle />
+            <a
+              href="/"
+              className="border border-border px-3.5 py-2 text-[11px] tracking-[0.14em] text-foreground/70 transition-colors hover:border-foreground/40 hover:text-foreground"
+            >
+              返回网站
+            </a>
+          </div>
         </div>
       </header>
 

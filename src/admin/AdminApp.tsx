@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, EyeOff, Loader2, RotateCcw, Save } from 'lucide-react'
 import type { Category, ProjectMeta, WorksMetaPayload } from '@/types'
 import { workFolders } from '@/data/works'
+import { ViewToggle } from '@/backstage/ViewToggle'
 
 /**
  * /admin —— 作品管理后台（站主专用，登录门在 functions/admin.ts）。
@@ -152,6 +153,7 @@ export default function AdminApp() {
               {list.length} 个项目 · 顺序即网站显示顺序 · 保存后刷新网站立即生效
             </p>
           </div>
+          <ViewToggle />
           <div className="ml-auto flex items-center gap-3">
             <button
               onClick={resetAll}
