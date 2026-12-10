@@ -11,9 +11,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const envUser = String(env.PDF_USER ?? '').trim()
   const envPass = String(env.PDF_PASS ?? '').trim()
 
-  // 环境变量还没配置时给出明确提示（只在登录失败时可见）
+  // 环境变量还没配置（或校验异常）：对外只显示"登录失败"，绝不暴露技术细节
   if (!envUser || !envPass) {
-    return loginPage('登录失败：服务端尚未配置 PDF_USER / PDF_PASS 环境变量')
+    return loginPage('登录失败 LOGIN FAILED')
   }
 
   if (user !== envUser || pass !== envPass) {
