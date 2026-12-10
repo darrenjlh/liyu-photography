@@ -53,6 +53,16 @@ export function Navbar() {
               <span className={`text-[11px] uppercase tracking-[0.2em] ${solid ? 'text-muted-foreground' : 'text-white/60'}`}>{l.labelEn}</span>
             </a>
           ))}
+          {/* PDF 作品集入口：站主专用，页面本身有登录门 */}
+          <a href="/pdf"
+            className={`group flex items-baseline gap-2 border px-4 py-2 text-xs tracking-[0.15em] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 ${
+              solid
+                ? 'border-border text-foreground/70 hover:border-foreground hover:text-foreground focus-visible:outline-foreground'
+                : 'border-white/40 text-white/80 hover:border-white hover:text-white focus-visible:outline-white'
+            }`}>
+            LOG IN
+            <span className={`text-[11px] uppercase tracking-[0.2em] ${solid ? 'text-muted-foreground' : 'text-white/60'}`}>PDF</span>
+          </a>
         </nav>
 
         <button
@@ -73,6 +83,11 @@ export function Navbar() {
                 <span className="text-xs uppercase tracking-[0.2em] text-muted-foreground">{l.labelEn}</span>
               </a>
             ))}
+            <a href="/pdf" onClick={() => setOpen(false)}
+              className="flex items-baseline gap-3 py-4 text-base text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-foreground">
+              LOG IN
+              <span className="text-xs uppercase tracking-[0.2em] text-muted-foreground">PDF</span>
+            </a>
           </nav>
         </div>
       )}
