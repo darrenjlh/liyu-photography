@@ -16,9 +16,9 @@ export const siteConfig: SiteConfig = {
   heroName: 'Leo Jiang',
   heroEyebrow: 'ARCHITECTURE · FOOD · TOURISM · EVENT',
   heroSubtitle: '',
-  credential: '视觉中国 / 华盖创意 / 携程 签约摄影师',
+  credential: '视觉中国 / Getty Images / 携程 签约摄影师',
   aboutParagraphs: [
-    '蒋利豪 Leo Jiang，生于四川。本科休学旅居澳洲一年，在多元文化和不同的生活范式中拓展观察视角，建立个人视觉叙事。2018 年起专职商业摄影，拍摄空间、美食静物与商业活动记录，现居上海。',
+    '蒋利豪（Leo Jiang），独立摄影师。生于四川，本科休学旅居澳洲一年，在多元文化和不同的生活范式中拓展观察视角，建立个人视觉叙事。2018 年起专职商业摄影，拍摄空间、美食静物与商业活动记录，现居上海。',
     '合作客户涵盖媒体、品牌、商家与设计师。以佳能全画幅与富士中画幅数码系统创作影像，兼顾画面质感与商业场景的落地实用性。',
   ],
   services: [
