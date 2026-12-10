@@ -64,6 +64,26 @@ export function startPointerDrag(cfg: DragConfig): void {
   let raf = 0
   let ended = false
 
+  /** 由当前指针位置计算位移与落位（每帧与松手时共用，避免快速松手用到过期值） */
+  const computeState = (): DragFrame => {
+    const curWinScroll = horizontal ? window.scrollX : window.scrollY
+    const curElScroll = scrollEl ? (horizontal ? scrollEl.scrollLeft : scrollEl.scrollTop) : 0
+    const scrollDelta = curWinScroll + curElScroll - scrollTotal
+    const offset = curPointer - startPointer + scrollDelta
+    const center = startCenter + offset
+
+    const ins = slotItems.filter((i) => docStarts[i] + sizes[i] / 2 < center).length
+
+    let indicatorDoc: number
+    if (ins === 0) {
+      indicatorDoc = docStarts[slotItems[0]] - 6
+    } else {
+      const j = slotItems[ins - 1]
+      indicatorDoc = docStarts[j] + sizes[j] + 6
+    }
+    return { offset, insertion: ins, indicatorDoc }
+  }
+
   const tick = () => {
     if (ended) return
 
@@ -89,23 +109,7 @@ export function startPointerDrag(cfg: DragConfig): void {
       }
     }
 
-    // —— 位移与落位指示 ——
-    const curWinScroll = horizontal ? window.scrollX : window.scrollY
-    const curElScroll = scrollEl ? (horizontal ? scrollEl.scrollLeft : scrollEl.scrollTop) : 0
-    const scrollDelta = curWinScroll + curElScroll - scrollTotal
-    const offset = curPointer - startPointer + scrollDelta
-    const center = startCenter + offset
-
-    insertion = slotItems.filter((i) => docStarts[i] + sizes[i] / 2 < center).length
-
-    let indicatorDoc: number
-    if (insertion === 0) {
-      indicatorDoc = docStarts[slotItems[0]] - 6
-    } else {
-      const j = slotItems[insertion - 1]
-      indicatorDoc = docStarts[j] + sizes[j] + 6
-    }
-    onFrame({ offset, insertion, indicatorDoc })
+    onFrame(computeState())
     raf = requestAnimationFrame(tick)
   }
 
@@ -120,8 +124,12 @@ export function startPointerDrag(cfg: DragConfig): void {
     window.removeEventListener('pointerup', finish)
     window.removeEventListener('pointercancel', finish)
     document.body.style.userSelect = prevUserSelect
-    const result = e.type === 'pointercancel' ? null : insertion
-    onEnd(result)
+    // 松手瞬间同步重算落位：快速拖放时不依赖 rAF 是否来得及跑
+    if (e.type === 'pointercancel') {
+      onEnd(null)
+      return
+    }
+    onEnd(computeState().insertion)
   }
 
   const prevUserSelect = document.body.style.userSelect
