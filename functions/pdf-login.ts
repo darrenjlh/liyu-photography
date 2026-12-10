@@ -20,20 +20,14 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return loginPage('账号或密码错误 ACCOUNT / PASSWORD NOT MATCH')
   }
 
-  try {
-    const token = await hmacHex(envPass, HMAC_MSG)
-    return new Response(null, {
-      status: 302,
-      headers: {
-        'Set-Cookie': `${COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
-        Location: '/pdf',
-      },
-    })
-  } catch (e) {
-    // 临时调试：把真实报错带出来定位 500，定位后移除
-    const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
-    return loginPage(`DEBUG: ${msg}`)
-  }
+  const token = await hmacHex(envPass, HMAC_MSG)
+  return new Response(null, {
+    status: 302,
+    headers: {
+      'Set-Cookie': `${COOKIE_NAME}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`,
+      Location: '/pdf',
+    },
+  })
 }
 
 /** 用 GET 打开 /pdf-login 时直接回登录入口，不报错 */

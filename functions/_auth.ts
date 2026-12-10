@@ -24,8 +24,9 @@ export const HMAC_MSG = 'liyu-pdf-v1'
 /** 用密钥算 HMAC-SHA256，返回 hex 字符串 */
 export async function hmacHex(key: string, msg: string): Promise<string> {
   const enc = new TextEncoder()
+  // 注意：第一个参数是密钥格式（raw），第三个才是算法（HMAC）
   const k = await crypto.subtle.importKey(
-    'HMAC',
+    'raw',
     enc.encode(key),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
