@@ -46,12 +46,13 @@ function getCookie(request: Request, name: string): string | null {
   return null
 }
 
-/** 校验通行证：与环境变量重算的 HMAC 比对 */
+/** 校验通行证：与环境变量重算的 HMAC 比对（环境变量同样 trim，与签发时保持一致） */
 async function isAuthed(request: Request, env: Env): Promise<boolean> {
-  if (!env.PDF_PASS) return false
+  const envPass = String(env.PDF_PASS ?? '').trim()
+  if (!envPass) return false
   const cookie = getCookie(request, COOKIE_NAME)
   if (!cookie) return false
-  const expected = await hmacHex(env.PDF_PASS, HMAC_MSG)
+  const expected = await hmacHex(envPass, HMAC_MSG)
   return cookie === expected
 }
 

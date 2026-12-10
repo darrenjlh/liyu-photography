@@ -3,19 +3,24 @@ import { COOKIE_NAME, HMAC_MSG, hmacHex, loginPage } from './_auth'
 /** 处理登录表单提交：核对账号密码，通过就发 30 天通行证 Cookie */
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const form = await request.formData()
-  const user = String(form.get('user') ?? '')
-  const pass = String(form.get('pass') ?? '')
+  const user = String(form.get('user') ?? '').trim()
+  const pass = String(form.get('pass') ?? '').trim()
+
+  // 环境变量做 trim：后台填值时容易带上首尾换行/空格，会导致比对失败甚至
+  // Cookie 头里出现换行（换行会让 Workers 拒绝响应头，直接 500）。
+  const envUser = String(env.PDF_USER ?? '').trim()
+  const envPass = String(env.PDF_PASS ?? '').trim()
 
   // 环境变量还没配置时给出明确提示（只在登录失败时可见）
-  if (!env.PDF_USER || !env.PDF_PASS) {
+  if (!envUser || !envPass) {
     return loginPage('登录失败：服务端尚未配置 PDF_USER / PDF_PASS 环境变量')
   }
 
-  if (user !== env.PDF_USER || pass !== env.PDF_PASS) {
+  if (user !== envUser || pass !== envPass) {
     return loginPage('账号或密码错误 ACCOUNT / PASSWORD NOT MATCH')
   }
 
-  const token = await hmacHex(env.PDF_PASS, HMAC_MSG)
+  const token = await hmacHex(envPass, HMAC_MSG)
   return new Response(null, {
     status: 302,
     headers: {
