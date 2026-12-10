@@ -23,8 +23,8 @@ import { execFileSync } from 'node:child_process'
 
 const SRC_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.avif', '.tif', '.tiff', '.heic'])
 const CATEGORIES = new Set(['architecture', 'food', 'landscape', 'event'])
-/** 用户要求高画质网页：JPEG 质量 100，长边仍压到 3000px */
-const JPEG_QUALITY = 100
+/** 用户定档：JPEG 质量 85（画质与体积的标准平衡点，肉眼无损），长边压到 3000px */
+const JPEG_QUALITY = 85
 
 function parseArgs(argv) {
   const out = {}
