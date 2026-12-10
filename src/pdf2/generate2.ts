@@ -320,15 +320,11 @@ function drawBackPage(t: DocTexts, box: PageBox): string {
   drawTracked(ctx, 'CONTACT', box.margin, y0, 0.3)
 
   const titleSize = box.w > box.h ? 15 : 13
-  fitFont(ctx, "Let's work together", titleSize, box.contentW, 500)
+  fitFont(ctx, 'Create something together', titleSize, box.contentW, 500)
   ctx.fillStyle = '#ffffff'
-  ctx.fillText("Let's work together", px(box.margin), px(y0 + 26))
+  ctx.fillText('Create something together', px(box.margin), px(y0 + 26))
 
-  setFont(ctx, 3.2, 400)
-  ctx.fillStyle = 'rgba(255,255,255,0.55)'
-  ctx.fillText('期待与你合作。', px(box.margin), px(y0 + 37))
-
-  hLine(ctx, box.margin, y0 + 49, 44, 'rgba(255,255,255,0.22)', 0.25)
+  hLine(ctx, box.margin, y0 + 43, 44, 'rgba(255,255,255,0.22)', 0.25)
 
   const lines = [t.email, t.wechat ? `微信 ${t.wechat}` : ''].filter(Boolean)
   setFont(ctx, 3.4, 400)
