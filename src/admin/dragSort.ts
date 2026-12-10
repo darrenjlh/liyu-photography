@@ -60,7 +60,6 @@ export function startPointerDrag(cfg: DragConfig): void {
   const slotItems = items.map((_, i) => i).filter((i) => i !== dragIndex)
 
   let curPointer = startPointer
-  let insertion = dragIndex
   let raf = 0
   let ended = false
 
