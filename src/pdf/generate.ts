@@ -87,6 +87,7 @@ export interface PdfItem extends ImageSource {
   titleEn?: string
   location?: string
   year?: string
+  designer?: string
   thumb?: string
 }
 
@@ -98,6 +99,7 @@ export interface PdfProject {
   description?: string
   location?: string
   year?: string
+  designer?: string
   items: PdfItem[]
 }
 
@@ -312,7 +314,7 @@ function drawProjectBand(
   const x0 = isRight ? box.contentW - blockW : 0
   const bandY = page.band.y
   const bandH = page.band.h
-  const meta = [project.location, project.year].filter(Boolean).join(' · ')
+  const meta = [project.designer && `by ${project.designer}`, project.location, project.year].filter(Boolean).join(' · ')
 
   return textLayer(x0, bandY, blockW, bandH, (ctx) => {
     /** start = 对齐起点（哪边对齐就贴哪边），end = 另一端 */

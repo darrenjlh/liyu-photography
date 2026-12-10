@@ -44,6 +44,7 @@ export function applyMetaOverride(baked: Work[], meta: ProjectMeta[] | null | un
       category: p.category && VALID_CATEGORIES.has(p.category) ? p.category : w.category,
       location: p.location?.trim() || undefined,
       year: p.year?.trim() || undefined,
+      designer: p.designer?.trim() || undefined,
       client: p.client?.trim() || undefined,
     })
   }

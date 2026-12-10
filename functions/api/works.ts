@@ -26,6 +26,7 @@ interface MetaItem {
   category?: string
   location?: string
   year?: string
+  designer?: string
   client?: string
   hidden?: boolean
 }
@@ -53,6 +54,7 @@ function sanitize(input: unknown): { ok: true; projects: MetaItem[] } | { ok: fa
       category,
       location: str(p.location),
       year: str(p.year, 20),
+      designer: str(p.designer),
       client: str(p.client),
       hidden: p.hidden === true ? true : undefined,
     })

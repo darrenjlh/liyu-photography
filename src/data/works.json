@@ -22,7 +22,8 @@
       "folder": "jumeng-office",
       "title": "聚梦天地-办公",
       "category": "architecture",
-      "location": "上海 徐汇"
+      "location": "上海 徐汇",
+      "designer": "DPH设计事务所"
     },
     {
       "folder": "bakerhughes",
@@ -94,7 +95,8 @@
       "folder": "ai-cinema",
       "title": "AI CINEMA",
       "category": "architecture",
-      "location": "上海 新天地东台里"
+      "location": "上海 新天地东台里",
+      "designer": "DPH设计事务所"
     },
     {
       "folder": "jing-studio",
@@ -112,6 +114,26 @@
       "folder": "yunshang-resort",
       "title": "云上草原度假区",
       "category": "tourism"
+    },
+    {
+      "folder": "begl",
+      "title": "BegL",
+      "category": "architecture",
+      "location": "上海",
+      "designer": "Mirabeau"
+    },
+    {
+      "folder": "so-acai",
+      "title": "So Acai",
+      "category": "architecture",
+      "location": "上海",
+      "designer": "Mirabeau"
+    },
+    {
+      "folder": "fortrea",
+      "title": "富启睿Fortrea",
+      "category": "architecture",
+      "location": "上海"
     }
   ]
 }

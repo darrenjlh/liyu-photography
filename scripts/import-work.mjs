@@ -6,7 +6,7 @@
  * 用法：
  *   npm run import:works -- --from "/Users/leojiang/Desktop/云间宅" --slug yunzhai \
  *       --title "云间宅" --titleEn "House in the Clouds" --category architecture \
- *       --location 上海 --year 2025 --client "某某设计" --description "一句话介绍"
+ *       --location 上海 --year 2025 --designer "某某设计" --client "某某品牌" --description "一句话介绍"
  *
  * 可选：
  *   --limit N          最多导入几张（默认全部，不限张数）
@@ -54,8 +54,8 @@ if (!from || !slug) {
   npm run import:works -- --from "<你的照片文件夹>" --slug <英文名> [选项]
 
 照片文件夹路径：在访达里按住 Option 右键 → 拷贝作为路径名，再粘到这里。
-选项：--title 中文名 --titleEn 英文名 --category architecture|food|landscape|event
-      --location 地点 --year 年份 --client 客户 --description 介绍 --featured
+选项：--title 中文名 --titleEn 英文名 --category architecture|food|tourism|event
+      --location 地点 --year 年份 --designer 设计师(by) --client 客户(for) --description 介绍 --featured
       --limit N --resize 3000 --force
 `)
   process.exit(1)
@@ -179,7 +179,7 @@ function pick(key, fallback) {
 }
 
 const entry = { folder: slug, title: pick('title', slug) }
-for (const key of ['titleEn', 'category', 'location', 'year', 'client', 'description']) {
+for (const key of ['titleEn', 'category', 'location', 'year', 'designer', 'client', 'description']) {
   const value = pick(key, key === 'category' ? 'architecture' : undefined)
   if (value !== undefined && value !== true && String(value).trim()) entry[key] = String(value).trim()
 }

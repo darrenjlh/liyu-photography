@@ -52,8 +52,9 @@ function ProjectRow({ work, index, onOpen }: { work: Work; index: number; onOpen
             )}
           </div>
           <div className={`mt-6 space-y-1 text-[13px] text-muted-foreground ${flip ? '' : 'md:text-right'}`}>
+            {work.designer && <p>by {work.designer}</p>}
             {work.location && <p>{work.location}{work.year ? `, ${work.year}` : ''}</p>}
-            {work.client && <p>{work.client}</p>}
+            {work.client && <p>for {work.client}</p>}
           </div>
           {work.description && (
             <p className={`mt-5 max-w-sm text-[13px] leading-relaxed text-foreground/70 ${flip ? '' : 'md:text-right'}`}>

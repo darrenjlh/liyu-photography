@@ -21,6 +21,8 @@ export interface WorkMeta {
   description?: string
   location?: string
   year?: string
+  /** 设计师（by）/ 合作方（for） */
+  designer?: string
   client?: string
   featured?: boolean
 }
@@ -85,6 +87,7 @@ function build(): Built {
       description: meta.description?.trim() || undefined,
       location: meta.location?.trim() || undefined,
       year: meta.year?.trim() || undefined,
+      designer: meta.designer?.trim() || undefined,
       client: meta.client?.trim() || undefined,
       featured: meta.featured,
     })

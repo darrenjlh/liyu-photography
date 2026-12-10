@@ -286,6 +286,7 @@ export default function PdfApp() {
         description: merged.description.trim(),
         location: w.location,
         year: w.year,
+        designer: w.designer,
         items: w.images.map((url, i) => ({
           key: `${w._id}~${i}`,
           url,
@@ -293,6 +294,7 @@ export default function PdfApp() {
           titleEn: w.titleEn,
           location: w.location,
           year: w.year,
+          designer: w.designer,
           thumb: url,
         })),
       })

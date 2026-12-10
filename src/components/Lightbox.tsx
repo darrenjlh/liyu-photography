@@ -139,6 +139,7 @@ export function Lightbox({
         <h3 className="font-display text-2xl tracking-wide text-white">{work.title}</h3>
         <p className="mt-1 text-xs tracking-[0.2em] text-white/50">
           {work.titleEn}
+          {work.designer && ` · by ${work.designer}`}
           {work.location && ` · ${work.location}`}
           {work.year && ` · ${work.year}`}
         </p>

@@ -33,6 +33,7 @@ function bakedList(): ProjectMeta[] {
     category: f.category,
     location: f.location,
     year: f.year,
+    designer: f.designer,
     client: f.client,
   }))
 }
@@ -264,6 +265,12 @@ function Row({ item, index, total, dragging, onMove, onPatch, onDragStart, onDra
         onChange={(e) => onPatch({ title: e.target.value })}
         placeholder="项目名"
         className="min-w-[160px] flex-1 border-b border-transparent bg-transparent px-1 py-1 text-sm outline-none transition-colors focus:border-foreground/40"
+      />
+      <input
+        value={item.designer ?? ''}
+        onChange={(e) => onPatch({ designer: e.target.value })}
+        placeholder="设计师 by（可空）"
+        className="min-w-[120px] w-[150px] border-b border-transparent bg-transparent px-1 py-1 text-sm text-muted-foreground outline-none transition-colors focus:border-foreground/40 focus:text-foreground"
       />
       <input
         value={item.location ?? ''}

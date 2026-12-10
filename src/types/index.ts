@@ -12,6 +12,7 @@ export interface ProjectMeta {
   category?: Category
   location?: string
   year?: string
+  designer?: string
   client?: string
   /** true = 网站与 PDF 里都不显示（不删数据，随时可恢复） */
   hidden?: boolean
@@ -39,7 +40,9 @@ export interface Work {
   description?: string
   location?: string
   year?: string
-  /** 合作方 */
+  /** 设计师（文件夹名带 "by xxx" 的照搬进来，显示为 "by xxx"） */
+  designer?: string
+  /** 合作方/客户（文件夹名带 "for xxx" 的照搬进来，显示为 "for xxx"） */
   client?: string
   featured?: boolean
   /** 封面焦点与裁切，用于 object-position 与裁切 */
