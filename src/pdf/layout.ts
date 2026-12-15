@@ -568,6 +568,7 @@ const FLOW_PARTITIONS: Record<number, number[][]> = {
     [1, 1, 1],
   ],
   4: [
+    [4],
     [2, 2],
     [1, 3],
     [3, 1],
@@ -833,21 +834,51 @@ function bandCount(spans: Array<[number, number]>, eps = 0.5): number {
 }
 
 /**
- * 新规则（用户定的硬规则，**所有页面都判，包括混排**）：
- * - 横版页面：横图（aspect>1.05）上下堆叠不能形成 >2 个行带；
- * - 竖版页面：竖图（aspect<0.95）左右并排不能形成 >2 个列带。
- * 判定基于实际排出的矩形几何，不靠模板名——这样混排、满宽流式、对称版式一视同仁。
+ * 一组矩形在某个轴上是否共用同一段公共区间（重叠才算"同一行/列带"）。
+ * 用于逆势规则：横版里所有竖图必须左右并排（共享同一 y 带），
+ * 竖版里所有横图必须上下叠放（共享同一 x 带）。
+ */
+function shareBand(spans: Array<[number, number]>, eps = 0.5): boolean {
+  if (spans.length <= 1) return true
+  let lo = -Infinity
+  let hi = Infinity
+  for (const [a, b] of spans) {
+    lo = Math.max(lo, a)
+    hi = Math.min(hi, b)
+  }
+  return hi - lo > eps
+}
+
+/**
+ * 方向堆叠规则（用户定的硬规则，**所有页面都判，包括混排**）：
+ * 1. 顺势：横版页面横图（aspect>1.05）上下 ≤2 行；竖版页面竖图（aspect<0.95）左右 ≤2 列；
+ * 2. 逆势：横版页面竖图不能上下叠（必须左右并排）；竖版页面横图不能左右排（必须上下叠放）。
+ * 判定基于实际排出的矩形几何，不靠模板名——混排、满宽流式、对称版式一视同仁。
  */
 function violatesStackRule(rects: Placed[], items: LayoutItem[], W: number, H: number): boolean {
   const landscape = W > H
-  const spans: Array<[number, number]> = []
+  const same: Array<[number, number]> = []
+  const cross: Array<[number, number]> = []
   for (const r of rects) {
     const a = items[r.index]?.aspect ?? 1
-    if (landscape ? a > 1.05 : a < 0.95) {
-      spans.push(landscape ? [r.y, r.y + r.h] : [r.x, r.x + r.w])
+    const isPortrait = a < 0.95
+    const isLandscape = a > 1.05
+    if (!isPortrait && !isLandscape) continue
+    if (landscape) {
+      const span: [number, number] = [r.y, r.y + r.h]
+      if (isLandscape) same.push(span)
+      else cross.push(span)
+    } else {
+      const span: [number, number] = [r.x, r.x + r.w]
+      if (isPortrait) same.push(span)
+      else cross.push(span)
     }
   }
-  return bandCount(spans) > 2
+  // 1) 顺势行列上限
+  if (bandCount(same) > 2) return true
+  // 2) 逆势必须同带（横版竖图不能上下叠 / 竖版横图不能左右排）
+  if (!shareBand(cross)) return true
+  return false
 }
 
 function evaluate(
@@ -859,6 +890,8 @@ function evaluate(
   order: number
 ): Candidate {
   const rects = t.build(items, W, H, gap)
+  // 版式解算失败（返回的矩形数对不上图数）一律视为不合法，绝不参与择优
+  const complete = rects.length === items.length && items.length > 0
   const used = rects.reduce((sum, r) => sum + r.w * r.h, 0)
   let minShort = Infinity
   let cappedBySource = false
@@ -874,11 +907,11 @@ function evaluate(
     group: t.group ?? t.name,
     rects,
     fill: used / Math.max(1, W * H),
-    minShort: Number.isFinite(minShort) ? minShort : Infinity,
+    minShort: complete && Number.isFinite(minShort) ? minShort : 0,
     cappedBySource,
     order,
     emergency: Boolean(t.emergency),
-    illegalStack: violatesStackRule(rects, items, W, H),
+    illegalStack: !complete || violatesStackRule(rects, items, W, H),
   }
 }
 
@@ -974,8 +1007,10 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
     const evaluated: Candidate[] = list.map((t, k) =>
       evaluate(t, items, area.w, area.h, o.gutter, k)
     )
-    const legal = evaluated.filter((c) => !c.illegalStack)
-    const all: Candidate[] = legal.length ? legal : evaluated
+    // 解算失败（矩形少于图数）的版式直接丢弃，避免择优时丢图
+    const complete = evaluated.filter((c) => c.rects.length === items.length)
+    const legal = complete.filter((c) => !c.illegalStack)
+    const all: Candidate[] = legal.length ? legal : complete
 
     // 1) 常规版式够不够 42mm？不够才允许应急的整行叠放
     const normal = all.filter((c) => !c.emergency)
@@ -1011,7 +1046,9 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
         forcedNext.add(landscapeNext ? '左中右·对称' : '上中下·对称')
       } else {
         const nl = templatesFor(nextItems, area)
-        const nextEvals = nl.map((t) => evaluate(t, nextItems, area.w, area.h, o.gutter, 0))
+        const nextEvals = nl
+          .map((t) => evaluate(t, nextItems, area.w, area.h, o.gutter, 0))
+          .filter((c) => c.rects.length === nextItems.length)
         const nextLegal = nextEvals.filter((c) => !c.illegalStack)
         const evals = nextLegal.length ? nextLegal : nextEvals
         const normalNext = evals.filter((c) => !c.emergency)
