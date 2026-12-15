@@ -3,6 +3,7 @@ import type { Work } from '@/types'
 import { useSiteSettings } from '@/hooks/useSiteSettings'
 import { useWorks } from '@/hooks/useWorks'
 import { ViewToggle } from '@/backstage/ViewToggle'
+import { CollapseTriangle, useCollapsedCats } from '@/backstage/collapse'
 import {
   buildFilename,
   downloadBlob,
@@ -88,6 +89,7 @@ function pagesFor(count: number) {
 export default function PdfApp() {
   const { works, status } = useWorks()
   const settings = useSiteSettings()
+  const { isCollapsed, toggle: toggleCat } = useCollapsedCats()
 
   const [picked, setPicked] = useState<string[]>([])
   const [coverKey, setCoverKey] = useState('')
@@ -676,16 +678,28 @@ export default function PdfApp() {
                 </div>
               )}
 
-              {groupedWorks.map(({ cat, items }) => (
+              {groupedWorks.map(({ cat, items }) => {
+                const collapsed = isCollapsed(cat.value)
+                return (
                 <section key={cat.value} aria-label={`${cat.label}分类`}>
                   <div className="mb-3 flex items-baseline gap-3 border-b border-border/70 pb-2">
-                    <h2 className="font-display text-base tracking-widest">{cat.label}</h2>
+                    <button
+                      type="button"
+                      onClick={() => toggleCat(cat.value)}
+                      aria-expanded={!collapsed}
+                      aria-label={collapsed ? `展开${cat.label}` : `收起${cat.label}`}
+                      title={collapsed ? `展开${cat.label}` : `收起${cat.label}`}
+                      className="flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      <CollapseTriangle open={!collapsed} />
+                      <h2 className="font-display text-base tracking-widest text-foreground">{cat.label}</h2>
+                    </button>
                     <span className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
                       {cat.labelEn}
                     </span>
                     <span className="ml-1 font-mono text-[11px] text-muted-foreground">{items.length}</span>
                   </div>
-                  {items.length === 0 ? (
+                  {collapsed ? null : items.length === 0 ? (
                     <div className="border border-dashed border-border/70 px-4 py-6 text-center text-xs tracking-wider text-muted-foreground">
                       暂无项目
                     </div>
@@ -749,7 +763,8 @@ export default function PdfApp() {
                     </div>
                   )}
                 </section>
-              ))}
+                )
+              })}
 
               {!works.length && (
                 <p className="py-10 text-center text-sm text-muted-foreground">

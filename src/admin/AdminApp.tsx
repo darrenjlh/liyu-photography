@@ -3,6 +3,7 @@ import { Eye, EyeOff, Images, Loader2, RotateCcw, Save } from 'lucide-react'
 import type { Category, ProjectMeta, WorksMetaPayload, Work } from '@/types'
 import { workFolders, works as bakedWorks } from '@/data/works'
 import { ViewToggle } from '@/backstage/ViewToggle'
+import { CollapseTriangle, useCollapsedCats } from '@/backstage/collapse'
 import { startPointerDrag, type DragFrame } from './dragSort'
 import { ImageEditor } from './ImageEditor'
 
@@ -78,6 +79,7 @@ interface GroupItem {
 }
 
 export default function AdminApp() {
+  const { isCollapsed, toggle: toggleCat } = useCollapsedCats()
   const [list, setList] = useState<ProjectMeta[] | null>(null)
   const [kvError, setKvError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -322,6 +324,8 @@ export default function AdminApp() {
                   key={cat.value}
                   cat={cat}
                   items={items}
+                  collapsed={isCollapsed(cat.value)}
+                  onToggle={() => toggleCat(cat.value)}
                   onMove={moveInGroup}
                   onPatch={patch}
                   onEdit={(folder) => setEditing(folder)}
@@ -344,13 +348,15 @@ export default function AdminApp() {
 interface CategoryGroupProps {
   cat: (typeof CATEGORIES)[number]
   items: GroupItem[]
+  collapsed: boolean
+  onToggle: () => void
   onMove: (category: Category, from: number, to: number) => void
   onPatch: (gi: number, fields: Partial<ProjectMeta>) => void
   onEdit: (folder: string) => void
 }
 
 /** 单个分类分组：自己管理拖拽容器、指示线与指针拖拽状态，组内索引独立 */
-function CategoryGroup({ cat, items, onMove, onPatch, onEdit }: CategoryGroupProps) {
+function CategoryGroup({ cat, items, collapsed, onToggle, onMove, onPatch, onEdit }: CategoryGroupProps) {
   const listWrapRef = useRef<HTMLDivElement>(null)
   const [drag, setDrag] = useState<DragState | null>(null)
 
@@ -382,11 +388,21 @@ function CategoryGroup({ cat, items, onMove, onPatch, onEdit }: CategoryGroupPro
   return (
     <section aria-label={`${cat.label}分类`}>
       <div className="mb-3 flex items-baseline gap-3 border-b border-border/70 pb-2">
-        <h2 className="font-display text-base tracking-widest">{cat.label}</h2>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? `展开${cat.label}` : `收起${cat.label}`}
+          title={collapsed ? `展开${cat.label}` : `收起${cat.label}`}
+          className="flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <CollapseTriangle open={!collapsed} />
+          <h2 className="font-display text-base tracking-widest text-foreground">{cat.label}</h2>
+        </button>
         <span className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">{cat.labelEn}</span>
         <span className="ml-1 font-mono text-[11px] text-muted-foreground">{items.length}</span>
       </div>
-      {items.length === 0 ? (
+      {collapsed ? null : items.length === 0 ? (
         <div className="border border-dashed border-border/70 px-4 py-6 text-center text-xs tracking-wider text-muted-foreground">
           暂无项目
         </div>
