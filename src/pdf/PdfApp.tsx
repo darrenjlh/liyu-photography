@@ -83,10 +83,18 @@ function stripExt(name: string) {
   return name.replace(/\.[^.]+$/, '')
 }
 
-function pagesFor(count: number) {
-  if (count <= 0) return 0
-  const per = count > LARGE_OVER ? LARGE_PER_PAGE : MAX_PER_PAGE
-  return Math.ceil(count / per)
+/**
+ * 预估页数区间。大项目（>10 张）排版时会在每页 4/5/6 张之间按版面择优，
+ * 只看张数无法预知会选哪档，所以给出 [最少, 最多]：
+ * 最少 = 每页 6 张、最多 = 每页 4 张；小项目固定每页 4 张。
+ */
+function pageRange(count: number): [number, number] {
+  if (count <= 0) return [0, 0]
+  if (count <= LARGE_OVER) {
+    const p = Math.ceil(count / MAX_PER_PAGE)
+    return [p, p]
+  }
+  return [Math.ceil(count / LARGE_PER_PAGE), Math.ceil(count / MAX_PER_PAGE)]
 }
 
 export default function PdfApp() {
@@ -354,8 +362,16 @@ export default function PdfApp() {
 
   const totalImages = projectsForPdf.reduce((s, p) => s + p.items.length, 0)
   const pageEstimate = useMemo(() => {
-    const body = projectsForPdf.reduce((s, p) => s + pagesFor(p.items.length), 0)
-    return 1 + (options.intro ? 1 : 0) + body + 1
+    // 整本页数 = 封面 1 + 简介(可选) + 各项目正文 + 结尾 1
+    let bodyMin = 0
+    let bodyMax = 0
+    for (const p of projectsForPdf) {
+      const [lo, hi] = pageRange(p.items.length)
+      bodyMin += lo
+      bodyMax += hi
+    }
+    const fixed = 1 + (options.intro ? 1 : 0) + 1
+    return [fixed + bodyMin, fixed + bodyMax] as [number, number]
   }, [projectsForPdf, options.intro])
 
   /* ---------------- 交互 ---------------- */
@@ -865,7 +881,7 @@ export default function PdfApp() {
                 <div className="flex items-baseline justify-between text-[11px] text-muted-foreground">
                   <span>预计</span>
                   <span className="text-foreground">
-                    {projects.length} 个项目 · {totalImages} 张 / 约 {pageEstimate} 页
+                    {projects.length} 个项目 · {totalImages} 张 / 约 {pageEstimate[0] === pageEstimate[1] ? pageEstimate[0] : `${pageEstimate[0]}–${pageEstimate[1]}`} 页
                   </span>
                 </div>
                 <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground/70">
@@ -971,7 +987,7 @@ export default function PdfApp() {
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[11px]">{p?.title || id}</p>
                           <p className="truncate text-[10px] text-muted-foreground">
-                            {count} 张 · {pagesFor(count)} 页
+                            {count} 张 · {(() => { const [lo, hi] = pageRange(count); return lo === hi ? `${lo}` : `${lo}–${hi}` })()} 页
                           </p>
                         </div>
                         <div className="flex shrink-0 items-center">
