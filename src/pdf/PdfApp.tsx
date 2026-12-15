@@ -16,6 +16,7 @@ import {
   type ProgressInfo,
 } from './generate'
 import { pickFromSrcset, type Quality } from './images'
+import { buildZip, sanitizeZipName, type ZipEntry } from './zip'
 import {
   buildBackup,
   countTouched,
@@ -125,6 +126,11 @@ export default function PdfApp() {
   const [error, setError] = useState('')
   const [previewUrl, setPreviewUrl] = useState('')
   const [previewBlob, setPreviewBlob] = useState<Blob | null>(null)
+
+  /** 「下载图片」打包状态：与生成 PDF 的 busy 分开，互不影响 */
+  const [zipBusy, setZipBusy] = useState(false)
+  const [zipProgress, setZipProgress] = useState<{ done: number; total: number } | null>(null)
+  const [zipNotice, setZipNotice] = useState('')
 
   const fileRef = useRef<HTMLInputElement>(null)
   const copyFileRef = useRef<HTMLInputElement>(null)
@@ -551,6 +557,69 @@ export default function PdfApp() {
     downloadBlob(previewBlob, buildFilename(settings.brand, client))
   }
 
+  /**
+   * 下载图片：把勾选项目的原图按项目名分文件夹，打成 zip。
+   * 本地图片直接用内存里的 File；网站图片逐张 fetch 原图。
+   * 串行下载避免几十张原图同时请求把浏览器拖垮。
+   */
+  const handleDownloadImages = async () => {
+    if (!projects.length || zipBusy) return
+    setError('')
+    setZipNotice('')
+    setZipBusy(true)
+    setZipProgress(null)
+    try {
+      const total = projects.reduce((s, p) => s + p.items.length, 0)
+      if (!total) throw new Error('勾选的项目里没有图片')
+      const entries: ZipEntry[] = []
+      const failures: string[] = []
+      /** 项目名去重：两个同名项目各自一个文件夹，第二个加 (2) */
+      const usedFolder = new Map<string, number>()
+      let done = 0
+      for (const p of projects) {
+        const base = sanitizeZipName(p.title || '未命名项目')
+        const nth = usedFolder.get(base) ?? 0
+        usedFolder.set(base, nth + 1)
+        const folder = nth ? `${base} (${nth + 1})` : base
+        for (const it of p.items) {
+          try {
+            if (it.file) {
+              entries.push({
+                name: `${folder}/${sanitizeZipName(it.file.name)}`,
+                data: new Uint8Array(await it.file.arrayBuffer()),
+              })
+            } else {
+              if (!it.url) throw new Error('没有图片地址')
+              const res = await fetch(it.url)
+              if (!res.ok) throw new Error(`HTTP ${res.status}`)
+              const fileName = sanitizeZipName(it.url.split('/').pop()?.split('?')[0] || 'image.jpg')
+              entries.push({ name: `${folder}/${fileName}`, data: new Uint8Array(await res.arrayBuffer()) })
+            }
+          } catch (e) {
+            failures.push(`${p.title}·${it.title || it.url || it.key}: ${e instanceof Error ? e.message : '失败'}`)
+          }
+          done++
+          setZipProgress({ done, total })
+        }
+      }
+      if (!entries.length) throw new Error('一张图片都没下载到，请稍后重试')
+      const blob = buildZip(entries)
+      const d = new Date()
+      const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
+      const name = `${sanitizeZipName(settings.brand)}_图片_${stamp}.zip`
+      downloadBlob(blob, name)
+      setZipNotice(`✓ 已打包下载 ${entries.length} 张（${(blob.size / 1024 / 1024).toFixed(1)} MB）`)
+      if (failures.length) {
+        setZipNotice((n) => `${n}；跳过 ${failures.length} 张：${failures.join('；')}`)
+      }
+    } catch (e) {
+      setZipNotice(`打包失败：${e instanceof Error ? e.message : '请重试'}`)
+    } finally {
+      setZipBusy(false)
+      setZipProgress(null)
+    }
+  }
+
   const savedLabel = useMemo(() => {
     if (!hasSavedCopy) return '文案跟随网站设置（你没改过）'
     const n = countTouched(fields, projectCopy)
@@ -848,10 +917,9 @@ export default function PdfApp() {
                 {/* 换一种排版 = 换起始游标，不是随机：同一个变体永远得到同一份版面 */}
                 <button
                   onClick={() => setOptions((o) => ({ ...o, layoutSeed: o.layoutSeed + 1 }))}
-                  className="mt-2 flex w-full items-center justify-between border border-border px-2 py-1.5 text-[10px] tracking-wider text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
+                  className="mt-2 w-full border border-border px-2 py-1.5 text-[10px] tracking-wider text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
                 >
-                  <span>换一种排版</span>
-                  <span className="tabular-nums text-muted-foreground/60">变体 {options.layoutSeed + 1}</span>
+                  换一种排版
                 </button>
               </Field>
 
@@ -897,6 +965,45 @@ export default function PdfApp() {
               >
                 {busy ? '生成中…' : '生成 PDF'}
               </button>
+
+              <button
+                onClick={() => void handleDownloadImages()}
+                disabled={zipBusy || busy || !projects.length}
+                className="w-full border border-border py-3 text-xs tracking-[0.2em] text-muted-foreground transition-colors hover:border-foreground hover:text-foreground disabled:opacity-35"
+                title="把勾选项目的原图按项目名分文件夹，打包成 zip 下载"
+              >
+                {zipBusy ? '打包中…' : '下载图片'}
+              </button>
+
+              {zipBusy && (
+                <div className="space-y-1.5">
+                  <div className="h-1 w-full overflow-hidden bg-secondary">
+                    <div
+                      className="h-full bg-foreground transition-all duration-200"
+                      style={{
+                        width: zipProgress
+                          ? `${Math.round((zipProgress.done / Math.max(1, zipProgress.total)) * 100)}%`
+                          : '4%',
+                      }}
+                    />
+                  </div>
+                  <p className="truncate text-[10px] text-muted-foreground">
+                    读取图片 {zipProgress ? `${zipProgress.done}/${zipProgress.total}` : '准备中…'}
+                  </p>
+                </div>
+              )}
+
+              {zipNotice && (
+                <p
+                  className={`border px-3 py-2 text-[11px] leading-relaxed ${
+                    zipNotice.startsWith('打包失败')
+                      ? 'border-red-200 bg-red-50 text-red-700'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  }`}
+                >
+                  {zipNotice}
+                </p>
+              )}
 
               {busy && (
                 <div className="space-y-1.5">

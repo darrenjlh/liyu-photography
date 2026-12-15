@@ -15,10 +15,10 @@ export function ViewToggle() {
   return (
     <div className="flex shrink-0 items-center border border-border" role="tablist" aria-label="后台视图切换">
       <button role="tab" aria-selected={view === 'pdf'} onClick={() => setView('pdf')} className={btn(view === 'pdf')}>
-        案例下载 PDF
+        案例下载
       </button>
       <button role="tab" aria-selected={view === 'admin'} onClick={() => setView('admin')} className={btn(view === 'admin')}>
-        作品管理 ADMIN
+        作品管理
       </button>
     </div>
   )
