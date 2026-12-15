@@ -42,10 +42,8 @@ const CATEGORIES: { value: Work['category']; label: string; labelEn: string }[] 
 /** 选择与设置 */
 const BOOK_KEY = 'liyu-pdf-book-v2'
 
-/** 一页最多 4 张；一个项目超过 10 张时在 4/5/6 张之间自动择优（页数不设上限） */
+/** 一页最多 4 张；密度上限可选 4/6/8/10，每页张数在 4 张与上限之间自动择优 */
 const MAX_PER_PAGE = 4
-const LARGE_OVER = 10
-const LARGE_PER_PAGE = 6
 const LOCAL_ID = 'local'
 
 interface LocalImage {
@@ -60,8 +58,11 @@ interface UiOptions {
   captions: boolean
   intro: boolean
   orientation: Orientation
-  /** 起始游标：「换一种排版」加 1。同一个值永远得到同一份版面 */
-  layoutSeed: number
+  /**
+   * 密度上限（4/6/8/10，用户可选、会记住）：每页张数在 4 张与该上限之间
+   * 按版面质量自动择优。替代了原来的「换一种排版」变体按钮。
+   */
+  density: number
 }
 
 const DEFAULT_OPTIONS: UiOptions = {
@@ -69,7 +70,7 @@ const DEFAULT_OPTIONS: UiOptions = {
   captions: false,
   intro: true,
   orientation: 'p',
-  layoutSeed: 0,
+  density: 6,
 }
 
 function CheckIcon() {
@@ -85,17 +86,14 @@ function stripExt(name: string) {
 }
 
 /**
- * 预估页数区间。大项目（>10 张）排版时会在每页 4/5/6 张之间按版面择优，
+ * 预估页数区间。密度上限下每页张数在 4 张与上限之间按版面择优，
  * 只看张数无法预知会选哪档，所以给出 [最少, 最多]：
- * 最少 = 每页 6 张、最多 = 每页 4 张；小项目固定每页 4 张。
+ * 最少 = 每页装到密度上限、最多 = 每页 4 张。
  */
-function pageRange(count: number): [number, number] {
+function pageRange(count: number, density: number): [number, number] {
   if (count <= 0) return [0, 0]
-  if (count <= LARGE_OVER) {
-    const p = Math.ceil(count / MAX_PER_PAGE)
-    return [p, p]
-  }
-  return [Math.ceil(count / LARGE_PER_PAGE), Math.ceil(count / MAX_PER_PAGE)]
+  if (count <= MAX_PER_PAGE) return [1, 1]
+  return [Math.ceil(count / Math.max(MAX_PER_PAGE, density)), Math.ceil(count / MAX_PER_PAGE)]
 }
 
 export default function PdfApp() {
@@ -372,13 +370,13 @@ export default function PdfApp() {
     let bodyMin = 0
     let bodyMax = 0
     for (const p of projectsForPdf) {
-      const [lo, hi] = pageRange(p.items.length)
+      const [lo, hi] = pageRange(p.items.length, options.density)
       bodyMin += lo
       bodyMax += hi
     }
     const fixed = 1 + (options.intro ? 1 : 0) + 1
     return [fixed + bodyMin, fixed + bodyMax] as [number, number]
-  }, [projectsForPdf, options.intro])
+  }, [projectsForPdf, options.intro, options.density])
 
   /* ---------------- 交互 ---------------- */
 
@@ -700,7 +698,7 @@ export default function PdfApp() {
           </div>
 
           <p className="mt-3 text-[10px] leading-relaxed text-muted-foreground/80">
-            一个项目按张数自动分页（小项目每页最多 4 张；超过 10 张的项目由版面自动在每页 4/5/6 张之间择优），页数不设上限，项目之间不共用页面。连续两页不会用完全相同的排法。
+            一个项目按张数自动分页（一页张数在 4 张与密度上限之间按版面自动择优），页数不设上限，项目之间不共用页面。连续两页不会用完全相同的排法。
           </p>
 
           {status === 'empty' && localImages.length === 0 && (
@@ -914,13 +912,24 @@ export default function PdfApp() {
                     </button>
                   ))}
                 </div>
-                {/* 换一种排版 = 换起始游标，不是随机：同一个变体永远得到同一份版面 */}
-                <button
-                  onClick={() => setOptions((o) => ({ ...o, layoutSeed: o.layoutSeed + 1 }))}
-                  className="mt-2 w-full border border-border px-2 py-1.5 text-[10px] tracking-wider text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
-                >
-                  换一种排版
-                </button>
+                {/* 密度上限（替代原来的「换一种排版」）：每页张数在 4 张与上限之间按版面自动择优 */}
+                <p className="mt-2 text-[9px] tracking-wider text-muted-foreground/70">密度上限 · 一页最多几张</p>
+                <div className="mt-1 grid grid-cols-4 gap-1.5">
+                  {([4, 6, 8, 10] as const).map((d) => (
+                    <button
+                      key={d}
+                      onClick={() => setOptions((o) => ({ ...o, density: d }))}
+                      className={`border px-1 py-1.5 text-[11px] tabular-nums transition-colors ${
+                        options.density === d
+                          ? 'border-foreground bg-foreground text-background'
+                          : 'border-border text-muted-foreground hover:border-foreground/40'
+                      }`}
+                      title={`每页最多 ${d} 张（一页张数在 4 与 ${d} 之间自动择优）`}
+                    >
+                      {d} 张
+                    </button>
+                  ))}
+                </div>
               </Field>
 
               <Field label="客户 / 项目名">
@@ -953,7 +962,7 @@ export default function PdfApp() {
                   </span>
                 </div>
                 <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground/70">
-                  A4 {options.orientation === 'p' ? '竖版' : '横版'}，每页最多 4 张（超过 10 张的项目自动择优 4/5/6 张），等比不裁切；同一项目内不重复同一种排法。
+                  A4 {options.orientation === 'p' ? '竖版' : '横版'}，密度上限 {options.density} 张：每页张数在 4 张与 {options.density} 张之间按版面自动择优，等比不裁切；同一项目内不重复同一种排法。
                   任何一张短边低于 42mm 会先换版式，换不出就提示你（不硬塞、不自动加页）。
                 </p>
               </div>
@@ -1094,7 +1103,7 @@ export default function PdfApp() {
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[11px]">{p?.title || id}</p>
                           <p className="truncate text-[10px] text-muted-foreground">
-                            {count} 张 · {(() => { const [lo, hi] = pageRange(count); return lo === hi ? `${lo}` : `${lo}–${hi}` })()} 页
+                            {count} 张 · {(() => { const [lo, hi] = pageRange(count, options.density); return lo === hi ? `${lo}` : `${lo}–${hi}` })()} 页
                           </p>
                         </div>
                         <div className="flex shrink-0 items-center">

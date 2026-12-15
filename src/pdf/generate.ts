@@ -121,7 +121,9 @@ export interface PdfOptions {
   intro: boolean
   /** 竖版 / 横版 */
   orientation: Orientation
-  /** 「换一种排版」用的起始游标：同一个值永远得到同一份版面 */
+  /** 密度上限（4/6/8/10）：每页张数在 4 张与该上限之间按版面自动择优 */
+  density?: number
+  /** 排版起始游标（同一个值永远得到同一份版面）；密度选择器替代了手动换排版，一般保持 0 */
   layoutSeed?: number
 }
 
@@ -484,8 +486,8 @@ export async function generatePortfolio(
     gutter: GUTTER,
     captionH,
     maxPerPage: MAX_PER_PAGE,
-    /** 大项目（>10 张）在每页 4/5/6 张之间自动择优，value 是上限 */
-    perPageForLarge: { over: 10, value: 6 },
+    /** 密度上限（用户选 4/6/8/10）：每页张数在 4 张与上限之间按版面自动择优 */
+    density: Math.max(4, Math.min(10, opts.density ?? 6)),
     /** 短边 42mm 保护：排不下就换版式，换不出就报提示，不硬塞 */
     minShort: MIN_SHORT_MM,
     seed: opts.layoutSeed ?? 0,

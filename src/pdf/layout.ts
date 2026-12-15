@@ -58,10 +58,10 @@ export interface LayoutOpts {
   /** 每页最多几张（小项目默认值） */
   maxPerPage: number
   /**
-   * 大项目专用每页张数上限：项目总张数 > over 时，在 4/5/6 之间按版面质量自动择优，
-   * value 是候选上限。例：{ over: 10, value: 6 } → 超过 10 张的项目每页 4~6 张自选。
+   * 密度上限（用户在 4/6/8/10 里选）：所有项目的每页张数都在
+   * 4 张与该上限之间（候选 4/5/6/8/10 中 ≤density 的档位）按版面质量自动择优。
    */
-  perPageForLarge?: { over: number; value: number }
+  density?: number
   /** 每个项目最多几页（默认不限） */
   maxPagesPerProject?: number
   /**
@@ -480,6 +480,46 @@ const sixRight1: ShapeFn = (items, W, H, gap) => {
   return [...left.rects, ...right.rects]
 }
 
+/* --------------------- 7–10 张（密度 8 / 10 档位） --------------------- */
+
+/** N 张：上下两行（上行 top 张 + 下行其余），上行高度占 42%，整体垂直居中 */
+function twoRowsN(items: LayoutItem[], W: number, H: number, gap: number, top: number): Placed[] {
+  const n = items.length
+  const a = rowOf(items, Array.from({ length: top }, (_, i) => i), 0, 0, W, H * 0.42, gap)
+  const b = rowOf(items, Array.from({ length: n - top }, (_, i) => top + i), 0, 0, W, H - a.h - gap, gap)
+  const total = a.h + gap + b.h
+  const y0 = (H - total) / 2
+  return [
+    ...a.rects.map((r) => ({ ...r, y: y0 })),
+    ...b.rects.map((r) => ({ ...r, y: y0 + a.h + gap })),
+  ]
+}
+
+/** N 张：左右两列（左列 left 张 + 右列其余），等宽两列 */
+function twoColsN(items: LayoutItem[], W: number, H: number, gap: number, left: number): Placed[] {
+  const n = items.length
+  const lw = (W - gap) / 2
+  const a = colOf(items, Array.from({ length: left }, (_, i) => i), 0, 0, lw, H, gap)
+  const b = colOf(items, Array.from({ length: n - left }, (_, i) => left + i), lw + gap, 0, lw, H, gap)
+  return [...a.rects, ...b.rects]
+}
+
+/** 7 张：上 3 下 4 / 左 3 右 4 */
+const sevenTop34: ShapeFn = (items, W, H, gap) => twoRowsN(items, W, H, gap, 3)
+const sevenLeft34: ShapeFn = (items, W, H, gap) => twoColsN(items, W, H, gap, 3)
+/** 8 张：2×4 / 4×2 / 左四右四 */
+const eightGrid24: ShapeFn = (items, W, H, gap) => gridCells(items, W, H, gap, 2, 4)
+const eightGrid42: ShapeFn = (items, W, H, gap) => gridCells(items, W, H, gap, 4, 2)
+const eightLeft44: ShapeFn = (items, W, H, gap) => twoColsN(items, W, H, gap, 4)
+/** 9 张：3×3 / 上 4 下 5 */
+const nineGrid33: ShapeFn = (items, W, H, gap) => gridCells(items, W, H, gap, 3, 3)
+const nineTop45: ShapeFn = (items, W, H, gap) => twoRowsN(items, W, H, gap, 4)
+/** 10 张：2×5 / 5×2 / 左四右六 */
+const tenGrid25: ShapeFn = (items, W, H, gap) => gridCells(items, W, H, gap, 2, 5)
+const tenGrid52: ShapeFn = (items, W, H, gap) => gridCells(items, W, H, gap, 5, 2)
+const tenLeft46: ShapeFn = (items, W, H, gap) => twoColsN(items, W, H, gap, 4)
+
+
 /** 5 张：上 2 下 3 / 上 3 下 2（不等行高，避免空一行） */
 function fiveTop(items: LayoutItem[], W: number, H: number, gap: number, top: number): Placed[] {
   const topH = H * 0.42
@@ -596,6 +636,42 @@ const FLOW_PARTITIONS: Record<number, number[][]> = {
     [1, 2, 3],
     [1, 1, 1, 1, 1, 1],
   ],
+  // 7–10 张（密度 8/10 档位）：行数少优先，[N] 供横版竖图单行、[1×N] 供竖版横图单列
+  7: [
+    [3, 4],
+    [4, 3],
+    [7],
+    [2, 3, 2],
+    [1, 6],
+    [1, 1, 1, 1, 1, 1, 1],
+  ],
+  8: [
+    [4, 4],
+    [3, 5],
+    [5, 3],
+    [8],
+    [2, 4, 2],
+    [1, 3, 4],
+    [1, 1, 1, 1, 1, 1, 1, 1],
+  ],
+  9: [
+    [3, 3, 3],
+    [4, 5],
+    [5, 4],
+    [9],
+    [2, 3, 4],
+    [1, 8],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1],
+  ],
+  10: [
+    [5, 5],
+    [4, 6],
+    [6, 4],
+    [10],
+    [3, 4, 3],
+    [1, 9],
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+  ],
 }
 
 /**
@@ -616,6 +692,8 @@ type FlowMode = 'normal' | 'noGrid' | 'onlyRow' | 'onlyCol'
 function flowShapeImpl(items: LayoutItem[], W: number, H: number, gap: number, mode: FlowMode): Placed[] {
   let best: Placed[] = []
   let bestFill = -1
+  let legalBest: Placed[] | null = null
+  let legalFill = -1
   for (const parts of FLOW_PARTITIONS[items.length] ?? [[items.length]]) {
     if (mode === 'onlyRow' && parts.length !== 1) continue
     if (mode === 'onlyCol' && !parts.every((p) => p === 1)) continue
@@ -623,12 +701,17 @@ function flowShapeImpl(items: LayoutItem[], W: number, H: number, gap: number, m
     const rects = flowByPartition(items, W, H, gap, parts)
     const used = rects.reduce((s2, r) => s2 + r.w * r.h, 0)
     const f = used / Math.max(1, W * H)
+    // 方向堆叠规则优先于填充率：有合规切分就绝不选违规切分（哪怕更满）
+    if (!violatesStackRule(rects, items, W, H) && f > legalFill + 0.001) {
+      legalFill = f
+      legalBest = rects
+    }
     if (f > bestFill + 0.001) {
       bestFill = f
       best = rects
     }
   }
-  return best
+  return legalBest ?? best
 }
 
 const flowShape: ShapeFn = (items, W, H, gap) => flowShapeImpl(items, W, H, gap, 'normal')
@@ -693,6 +776,32 @@ const TEMPLATES: Record<number, Template[]> = {
     { name: '右一左五', build: sixRight1, group: '左大右五' },
     { name: '满宽流式', build: flowShape, group: '满宽流式' },
   ],
+  7: [
+    { name: '上三下四', build: sevenTop34, group: '上三下四' },
+    { name: '左三右四', build: sevenLeft34, group: '左三右四' },
+    { name: '满宽流式', build: flowShape, group: '满宽流式' },
+    { name: '七行叠放', build: (i, W, H, g) => rowStack(i, W, H, g, 7), emergency: true },
+  ],
+  8: [
+    { name: '二行四列', build: eightGrid24, group: '二行四列' },
+    { name: '四行二列', build: eightGrid42, group: '四行二列' },
+    { name: '左四右四', build: eightLeft44, group: '左四右四' },
+    { name: '满宽流式', build: flowShape, group: '满宽流式' },
+    { name: '八行叠放', build: (i, W, H, g) => rowStack(i, W, H, g, 8), emergency: true },
+  ],
+  9: [
+    { name: '三行三列', build: nineGrid33, group: '三行三列' },
+    { name: '上四下五', build: nineTop45, group: '上四下五' },
+    { name: '满宽流式', build: flowShape, group: '满宽流式' },
+    { name: '九行叠放', build: (i, W, H, g) => rowStack(i, W, H, g, 9), emergency: true },
+  ],
+  10: [
+    { name: '二行五列', build: tenGrid25, group: '二行五列' },
+    { name: '五行二列', build: tenGrid52, group: '五行二列' },
+    { name: '左四右六', build: tenLeft46, group: '左四右六' },
+    { name: '满宽流式', build: flowShape, group: '满宽流式' },
+    { name: '十行叠放', build: (i, W, H, g) => rowStack(i, W, H, g, 10), emergency: true },
+  ],
 }
 
 type DirectionRule = 'portraitOnLandscape' | 'landscapeOnPortrait' | null
@@ -731,6 +840,8 @@ const DROP_ON_PORTRAIT_IN_LANDSCAPE = new Set([
   '上二下三', '上三下二',           // 5 张上下列
   '二行三列', '三行二列',           // 6 张多行格
   '左一右四', '左一右五', '右一左五', // 大图+多张竖叠（右/左列太挤，短边过小）
+  '上三下四', '左三右四', '左四右四', '左四右六', // 7–10 张两行/两列结构（竖图会多行叠）
+  '二行四列', '四行二列', '三行三列', '上四下五', '二行五列', '五行二列',
 ])
 const DROP_ON_LANDSCAPE_IN_PORTRAIT = new Set([
   '左右并排', '一大一小',           // 2 张左右
@@ -739,6 +850,8 @@ const DROP_ON_LANDSCAPE_IN_PORTRAIT = new Set([
   '左二右二·窄', '左二右二·宽',     // 4 张两列
   '二行三列', '三行二列',           // 6 张多行格（每行多张横图并排）
   '左一右四', '左一右五', '右一左五', // 多列结构
+  '上三下四', '左三右四', '左四右四', '左四右六', // 7–10 张两行/两列结构（横图会多列排）
+  '二行四列', '四行二列', '三行三列', '上四下五', '二行五列', '五行二列',
 ])
 /** 两种禁令都要砍的田字系：2×2 本身、横竖混排（纯色时退回 2×2）、满宽流式[2,2] */
 const GRID_TEMPLATES = new Set(['2×2', '横竖混排'])
@@ -1098,9 +1211,11 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
     counts: number[],
     usage: Map<string, number>,
     st: PickState
-  ): { pages: PlannedPage[]; notices: number; minShortest: number; avgFill: number } => {
+  ): { pages: PlannedPage[]; notices: number; illegalPages: number; minShortest: number; avgFill: number } => {
     const out: PlannedPage[] = []
     let notices = 0
+    /** 被迫使用违规版式的页数（该张数下所有模板都违规时的兜底） */
+    let illegalPages = 0
     let minShortest = Infinity
     let fillSum = 0
     let offset = 0
@@ -1121,6 +1236,7 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
           : null
       const tpl = pickTemplate(count, items, area, usage, nextItems, st)
       st.prev = tpl.group
+      if (tpl.illegalStack) illegalPages++
 
       const rects = tpl.rects.map((r) => ({ ...r, x: r.x + area.x, y: r.y + area.y }))
 
@@ -1165,26 +1281,41 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
     return {
       pages: out,
       notices,
+      illegalPages,
       minShortest,
       avgFill: out.length ? fillSum / out.length : 0,
     }
   }
 
-  /** 拆法的评分：0 提示优先 → 短边大优先 → 填充率高优先 → 页数少优先 */
-  const scoreOf = (r: { notices: number; minShortest: number; avgFill: number; pages: PlannedPage[] }) =>
-    r.notices * 10000 + (minShort - Math.min(r.minShortest, minShort)) * 100 + (1 - r.avgFill) * 1000 + r.pages.length
+  /**
+   * 拆法的评分：违规页最重 → 0 提示次之 → 短边大 → 填充率高 → 页数少。
+   * 违规页 = 该张数下所有版式都违反方向堆叠规则、被迫兜底的页面；
+   * 换一种拆法（每页少排几张）通常就能全合规，所以重罚让它自动降档。
+   */
+  const scoreOf = (r: {
+    notices: number
+    illegalPages: number
+    minShortest: number
+    avgFill: number
+    pages: PlannedPage[]
+  }) =>
+    r.illegalPages * 100000 +
+    r.notices * 10000 +
+    (minShort - Math.min(r.minShortest, minShort)) * 100 +
+    (1 - r.avgFill) * 1000 +
+    r.pages.length
 
   projects.forEach((p, pi) => {
     if (!p.items.length) return
     const n = p.items.length
     const probe: Rect = { x: 0, y: 0, w: W, h: imgH }
-    const large = Boolean(o.perPageForLarge && n > o.perPageForLarge.over)
 
-    // 候选拆法：大项目在 4/5/6 之间自选（用户定的"6 不是必须 6"）；
-    // 小项目沿用每页最多 4 张。去重后逐个试排。
-    const perCandidates = large
-      ? Array.from(new Set([6, 5, 4].filter((v) => v <= o.perPageForLarge!.value)))
-      : [o.maxPerPage]
+    // 候选拆法（用户定的密度规则）：所有项目统一在 4 张与密度上限之间按版面质量
+    // 自动择优——候选 = 4/5/6/8/10 中 ≤density 的档位。density=4 退化为固定每页 4 张。
+    const density = o.density ?? 6
+    const perCandidates = Array.from(
+      new Set([4, 5, 6, 8, 10].filter((v) => v <= Math.max(4, Math.min(10, density))))
+    )
     const candidates: { counts: number[]; splitFrom4: boolean }[] = []
     for (const per of perCandidates) {
       let counts = splitCounts(n, per, o.maxPagesPerProject)
