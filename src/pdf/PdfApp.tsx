@@ -29,12 +29,13 @@ import {
   type ProjectCopyFields,
 } from './copy'
 
-const CATEGORY_LABEL: Record<Work['category'], string> = {
-  architecture: '建筑空间',
-  food: '美食静物',
-  tourism: '文旅',
-  event: '活动记录',
-}
+/** 分类顺序与后台 /admin 完全一致 */
+const CATEGORIES: { value: Work['category']; label: string; labelEn: string }[] = [
+  { value: 'architecture', label: '建筑空间', labelEn: 'Architecture' },
+  { value: 'food', label: '美食静物', labelEn: 'Food' },
+  { value: 'tourism', label: '文旅', labelEn: 'Tourism' },
+  { value: 'event', label: '活动记录', labelEn: 'Event' },
+]
 
 /** 选择与设置 */
 const BOOK_KEY = 'liyu-pdf-book-v2'
@@ -304,6 +305,16 @@ export default function PdfApp() {
     }
     return out
   }, [picked, works, localImages, projectCopy])
+
+  /** 选择区按分类分组展示；空分类也保留，和后台 /admin 一致 */
+  const groupedWorks = useMemo(
+    () =>
+      CATEGORIES.map((cat) => ({
+        cat,
+        items: works.filter((w) => (w.category ?? 'architecture') === cat.value),
+      })),
+    [works]
+  )
 
   const itemByKey = useMemo(() => {
     const map = new Map<string, PdfItem>()
@@ -665,63 +676,80 @@ export default function PdfApp() {
                 </div>
               )}
 
-              {works.map((w) => {
-                const inBook = picked.includes(w._id)
-                return (
-                  <div key={w._id} className={inBook ? '' : 'opacity-90'}>
-                    <div className="mb-2 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{w.title}</p>
-                        <p className="truncate text-[11px] text-muted-foreground">
-                          {[w.titleEn, CATEGORY_LABEL[w.category], `${w.images.length} 张`]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => toggleProject(w._id)}
-                        className={`shrink-0 border px-2.5 py-1 text-[10px] tracking-wider transition-colors ${
-                          inBook
-                            ? 'border-foreground bg-foreground text-background'
-                            : 'border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground'
-                        }`}
-                      >
-                        {inBook ? '已加入' : '加入作品集'}
-                      </button>
+              {groupedWorks.map(({ cat, items }) => (
+                <section key={cat.value} aria-label={`${cat.label}分类`}>
+                  <div className="mb-3 flex items-baseline gap-3 border-b border-border/70 pb-2">
+                    <h2 className="font-display text-base tracking-widest">{cat.label}</h2>
+                    <span className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
+                      {cat.labelEn}
+                    </span>
+                    <span className="ml-1 font-mono text-[11px] text-muted-foreground">{items.length}</span>
+                  </div>
+                  {items.length === 0 ? (
+                    <div className="border border-dashed border-border/70 px-4 py-6 text-center text-xs tracking-wider text-muted-foreground">
+                      暂无项目
                     </div>
-                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
-                      {w.images.map((url, i) => {
-                        const key = `${w._id}~${i}`
-                        const isCover = inBook && key === effectiveCover?.key
-                        const thumb = pickFromSrcset(w.srcsets?.[i], 400) ?? url
+                  ) : (
+                    <div className="space-y-8">
+                      {items.map((w) => {
+                        const inBook = picked.includes(w._id)
                         return (
-                          <div key={key} className="group relative">
-                            <img
-                              src={thumb}
-                              alt={`${w.title} ${i + 1}`}
-                              loading="lazy"
-                              className={`aspect-square w-full object-cover transition-opacity ${
-                                inBook ? '' : 'opacity-60'
-                              }`}
-                            />
-                            {inBook && (
+                          <div key={w._id} className={inBook ? '' : 'opacity-90'}>
+                            <div className="mb-2 flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-medium">{w.title}</p>
+                                <p className="truncate text-[11px] text-muted-foreground">
+                                  {[w.titleEn, `${w.images.length} 张`].filter(Boolean).join(' · ')}
+                                </p>
+                              </div>
                               <button
-                                onClick={() => setCoverKey(key)}
-                                title="设为封面"
-                                className={`absolute right-1 top-1 flex h-5 w-5 items-center justify-center text-[11px] ${
-                                  isCover ? 'bg-foreground text-background' : 'bg-black/55 text-white'
+                                onClick={() => toggleProject(w._id)}
+                                className={`shrink-0 border px-2.5 py-1 text-[10px] tracking-wider transition-colors ${
+                                  inBook
+                                    ? 'border-foreground bg-foreground text-background'
+                                    : 'border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground'
                                 }`}
                               >
-                                {isCover ? '★' : '☆'}
+                                {inBook ? '已加入' : '加入作品集'}
                               </button>
-                            )}
+                            </div>
+                            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
+                              {w.images.map((url, i) => {
+                                const key = `${w._id}~${i}`
+                                const isCover = inBook && key === effectiveCover?.key
+                                const thumb = pickFromSrcset(w.srcsets?.[i], 400) ?? url
+                                return (
+                                  <div key={key} className="group relative">
+                                    <img
+                                      src={thumb}
+                                      alt={`${w.title} ${i + 1}`}
+                                      loading="lazy"
+                                      className={`aspect-square w-full object-cover transition-opacity ${
+                                        inBook ? '' : 'opacity-60'
+                                      }`}
+                                    />
+                                    {inBook && (
+                                      <button
+                                        onClick={() => setCoverKey(key)}
+                                        title="设为封面"
+                                        className={`absolute right-1 top-1 flex h-5 w-5 items-center justify-center text-[11px] ${
+                                          isCover ? 'bg-foreground text-background' : 'bg-black/55 text-white'
+                                        }`}
+                                      >
+                                        {isCover ? '★' : '☆'}
+                                      </button>
+                                    )}
+                                  </div>
+                                )
+                              })}
+                            </div>
                           </div>
                         )
                       })}
                     </div>
-                  </div>
-                )
-              })}
+                  )}
+                </section>
+              ))}
 
               {!works.length && (
                 <p className="py-10 text-center text-sm text-muted-foreground">
