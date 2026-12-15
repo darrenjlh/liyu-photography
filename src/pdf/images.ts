@@ -30,9 +30,28 @@ export interface PreparedImage {
 
 export interface ImageSource {
   url?: string
+  /** 多档地址（"地址 400w, 地址 1600w, …"）：下载时按质量档选合适尺寸，
+   *  避免为了微信版 1300px 去下载 3000px 原图（几 MB × 几十张会卡死） */
+  srcset?: string
   file?: File
   /** 出错时用于提示的标题 */
   title: string
+}
+
+/**
+ * 从 srcset 里挑出「不小于 needW 的最小一档」，没有就返回最大的一档。
+ * 微信版 needW=1600、高清版 needW=2400；都取不到时回退原图 url。
+ */
+export function pickFromSrcset(srcset: string | undefined, needW: number): string | undefined {
+  if (!srcset) return undefined
+  const entries = srcset.split(',').map((seg) => {
+    const parts = seg.trim().split(/\s+/)
+    return { url: parts[0], w: parseInt(parts[1] ?? '0', 10) }
+  }).filter((e) => e.url && Number.isFinite(e.w) && e.w > 0)
+  if (!entries.length) return undefined
+  const enough = entries.filter((e) => e.w >= needW).sort((a, b) => a.w - b.w)
+  if (enough.length) return enough[0].url
+  return entries.sort((a, b) => b.w - a.w)[0].url
 }
 
 /* ------------------------------------------------------------------ */
@@ -154,11 +173,15 @@ export async function prepareImage(
 ): Promise<PreparedImage> {
   const tier = TIERS[quality]
 
+  // 微信版按 1600w、高清版按 2400w 取档：既够目标长边，又不下载 3000px 原图
+  const wantW = tier.long <= 1300 ? 1600 : 2400
+  const fetchUrl = pickFromSrcset(src.srcset, wantW) ?? src.url
+
   let blob: Blob
   if (src.file) {
     blob = src.file
-  } else if (src.url) {
-    const res = await fetch(src.url)
+  } else if (fetchUrl) {
+    const res = await fetch(fetchUrl)
     if (!res.ok) throw new Error(`《${src.title}》图片下载失败（${res.status}）`)
     blob = await res.blob()
   } else {

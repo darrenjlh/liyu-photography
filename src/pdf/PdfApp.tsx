@@ -14,7 +14,7 @@ import {
   type PdfProject,
   type ProgressInfo,
 } from './generate'
-import type { Quality } from './images'
+import { pickFromSrcset, type Quality } from './images'
 import {
   buildBackup,
   countTouched,
@@ -291,12 +291,14 @@ export default function PdfApp() {
         items: w.images.map((url, i) => ({
           key: `${w._id}~${i}`,
           url,
+          srcset: w.srcsets?.[i],
           title: w.title,
           titleEn: w.titleEn,
           location: w.location,
           year: w.year,
           designer: w.designer,
-          thumb: url,
+          // 缩略图用 400w 小图（原图几 MB × 几十张会把浏览器拖垮、显示问号）
+          thumb: pickFromSrcset(w.srcsets?.[i], 400) ?? url,
         })),
       })
     }
@@ -691,10 +693,11 @@ export default function PdfApp() {
                       {w.images.map((url, i) => {
                         const key = `${w._id}~${i}`
                         const isCover = inBook && key === effectiveCover?.key
+                        const thumb = pickFromSrcset(w.srcsets?.[i], 400) ?? url
                         return (
                           <div key={key} className="group relative">
                             <img
-                              src={url}
+                              src={thumb}
                               alt={`${w.title} ${i + 1}`}
                               loading="lazy"
                               className={`aspect-square w-full object-cover transition-opacity ${

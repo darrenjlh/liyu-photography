@@ -421,13 +421,36 @@ export async function generatePortfolio(
     }
   }
 
-  const coverPrep = coverItem ? await load(coverItem) : null
+  // 有限并发加载：串行下载几十张图太慢（用户遇到"卡在准备中"），
+  // 4 路并发能把等待时间压到约 1/4，又不至于把浏览器/内存打满。
+  const queue: PdfItem[] = [...usedProjects.flatMap((p) => p.items)]
+  if (coverItem) {
+    // 给封面一个独立键，避免与项目图 key 冲突
+    queue.unshift({ ...coverItem, key: '__cover__' })
+  }
+  const poolLimit = 4
+  const preps = await Promise.all(
+    Array.from({ length: poolLimit }, async () => {
+      const out: { item: PdfItem; prep: PreparedImage }[] = []
+      for (;;) {
+        const it = queue.shift()
+        if (!it) break
+        const prep = await load(it)
+        if (prep) out.push({ item: it, prep })
+      }
+      return out
+    })
+  )
+  // 并发会发生先后乱序，这里按"项目→项目内图片"的原始顺序重排，保证版面稳定
+  const prepByKey = new Map<string, PreparedImage>()
+  for (const batch of preps) for (const e of batch) prepByKey.set(e.item.key ?? '', e.prep)
 
+  const coverPrep = coverItem ? prepByKey.get(coverItem.key ?? '__cover__') ?? null : null
   const loaded: LoadedProject[] = []
   for (const p of usedProjects) {
     const entries: { item: PdfItem; prep: PreparedImage }[] = []
     for (const it of p.items) {
-      const prep = await load(it)
+      const prep = prepByKey.get(it.key ?? '')
       if (prep) entries.push({ item: it, prep })
     }
     if (entries.length) loaded.push({ project: p, entries })
