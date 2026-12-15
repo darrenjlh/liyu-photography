@@ -144,7 +144,28 @@ export default function AdminApp() {
     setList((prev) => {
       if (!prev || gi < 0 || gi >= prev.length) return prev
       const next = [...prev]
-      next[gi] = { ...next[gi], ...fields }
+      const oldCat = catOf(next[gi])
+      const patched = { ...next[gi], ...fields }
+      next[gi] = patched
+      /**
+       * 改了类别就把该项目挪到新类别组的末尾，方便在新类别里一眼找到。
+       * 前台按分类过滤，组内顺序 = 一维数组里的相对顺序，所以插到
+       * 新类别最后一个成员之后即可；新类别暂时没人则放数组末尾。
+       */
+      if (fields.category !== undefined) {
+        const newCat = catOf(patched)
+        if (newCat !== oldCat) {
+          const [moved] = next.splice(gi, 1)
+          let insertAt = next.length
+          for (let i = next.length - 1; i >= 0; i--) {
+            if (catOf(next[i]) === newCat) {
+              insertAt = i + 1
+              break
+            }
+          }
+          next.splice(insertAt, 0, moved)
+        }
+      }
       return next
     })
   }, [])
