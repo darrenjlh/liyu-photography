@@ -1,3 +1,7 @@
+# Cloudflare Pages 缓存规则：只对需要长缓存的资源设置，不写宽泛 /* 兜底，
+# 否则会与子规则叠加成 "immutable, must-revalidate" 这种自相矛盾的头。
+# HTML/未匹配资源沿用 Pages 默认（每次校验），保证新部署即时生效。
+
 # Vite 构建产物带内容指纹，文件名变即内容变 → 永久缓存安全，回访秒开
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
@@ -6,11 +10,8 @@
 /images/*.webp
   Cache-Control: public, max-age=604800
 
-# HTML 是入口，必须每次校验，否则 Cloudflare 新部署后访客拿到的还是旧页面
-/*
-  Cache-Control: public, max-age=0, must-revalidate
-
-# 后台与登录相关页面禁止缓存
+# 后台页面禁止缓存（登录态相关）
 /pdf
+  Cache-Control: private, no-store
 /admin
   Cache-Control: private, no-store
