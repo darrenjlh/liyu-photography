@@ -58,8 +58,8 @@ export interface LayoutOpts {
   /** 每页最多几张（小项目默认值） */
   maxPerPage: number
   /**
-   * 大项目专用每页张数：项目总张数 > over 时改用 value。
-   * 例：{ over: 10, value: 6 } → 一个项目超过 10 张就每页放 6 张。
+   * 大项目专用每页张数上限：项目总张数 > over 时，在 4/5/6 之间按版面质量自动择优，
+   * value 是候选上限。例：{ over: 10, value: 6 } → 超过 10 张的项目每页 4~6 张自选。
    */
   perPageForLarge?: { over: number; value: number }
   /** 每个项目最多几页（默认不限） */
@@ -808,6 +808,46 @@ interface Candidate {
   order: number
   /** 应急版式（整行叠放）：只在常规版式全都不达标时启用 */
   emergency: boolean
+  /** 违反"横版横图≤2行 / 竖版竖图≤2列"的新规则（所有页面都判，含混排） */
+  illegalStack: boolean
+}
+
+/**
+ * 区间聚类：把互相重叠的 [lo,hi] 合成一簇，返回簇数。
+ * 用于数"横图占了几行 / 竖图占了几列"——重叠同一水平/垂直带算同一行/列。
+ */
+function bandCount(spans: Array<[number, number]>, eps = 0.5): number {
+  if (!spans.length) return 0
+  const sorted = [...spans].sort((a, b) => a[0] - b[0])
+  let n = 1
+  let hi = sorted[0][1]
+  for (let i = 1; i < sorted.length; i++) {
+    const [lo, h] = sorted[i]
+    if (lo < hi - eps) hi = Math.max(hi, h)
+    else {
+      n++
+      hi = h
+    }
+  }
+  return n
+}
+
+/**
+ * 新规则（用户定的硬规则，**所有页面都判，包括混排**）：
+ * - 横版页面：横图（aspect>1.05）上下堆叠不能形成 >2 个行带；
+ * - 竖版页面：竖图（aspect<0.95）左右并排不能形成 >2 个列带。
+ * 判定基于实际排出的矩形几何，不靠模板名——这样混排、满宽流式、对称版式一视同仁。
+ */
+function violatesStackRule(rects: Placed[], items: LayoutItem[], W: number, H: number): boolean {
+  const landscape = W > H
+  const spans: Array<[number, number]> = []
+  for (const r of rects) {
+    const a = items[r.index]?.aspect ?? 1
+    if (landscape ? a > 1.05 : a < 0.95) {
+      spans.push(landscape ? [r.y, r.y + r.h] : [r.x, r.x + r.w])
+    }
+  }
+  return bandCount(spans) > 2
 }
 
 function evaluate(
@@ -838,6 +878,7 @@ function evaluate(
     cappedBySource,
     order,
     emergency: Boolean(t.emergency),
+    illegalStack: violatesStackRule(rects, items, W, H),
   }
 }
 
@@ -852,7 +893,10 @@ export function fitsInOnePage(
   minShort: number
 ): boolean {
   const list = templatesFor(items, area)
-  return list.some((t) => evaluate(t, items, area.w, area.h, gap, 0).minShort >= minShort - 0.01)
+  return list.some((t) => {
+    const c = evaluate(t, items, area.w, area.h, gap, 0)
+    return !c.illegalStack && c.minShort >= minShort - 0.01
+  })
 }
 
 /* ------------------------------------------------------------------ */
@@ -888,12 +932,19 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
    *    本页就避开它——否则下一页会被迫连排同款（42mm 硬底线 > 相邻不同款 > 填充率）；
    * 7. 档内按 seed 轮转起点 —— 这就是"换起始游标"。
    */
+  /** 选款时的可变游标状态：试排各拆法要相互隔离，所以显式传进来 */
+  interface PickState {
+    prev: string
+    recent: string[]
+  }
+
   const pickTemplate = (
     count: number,
     items: LayoutItem[],
     area: Rect,
     usage: Map<string, number>,
-    nextItems: LayoutItem[] | null
+    nextItems: LayoutItem[] | null,
+    st: PickState
   ): Candidate => {
     const list = templatesFor(items, area)
 
@@ -907,17 +958,24 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
     const allLandscape = count === 3 && items.every((it) => it.aspect > 1.05)
     if ((landscapePage && allPortrait) || (!landscapePage && allLandscape)) {
       const name = landscapePage ? '左中右·对称' : '上中下·对称'
-      if (name !== prevShape) {
+      if (name !== st.prev) {
         const tpl: Template = { name, build: landscapePage ? threeCols : threeRows }
         const c = evaluate(tpl, items, area.w, area.h, o.gutter, 0)
-        usage.set(c.group, (usage.get(c.group) ?? 0) + 1)
-        return c
+        // 对称版式同样要过"横图≤2行 / 竖图≤2列"的新规则
+        if (!c.illegalStack) {
+          usage.set(c.group, (usage.get(c.group) ?? 0) + 1)
+          return c
+        }
       }
     }
 
-    const all: Candidate[] = list.map((t, k) =>
+    // 先剔除违反方向堆叠规则的版式；若有合规的就只用合规的，
+    // 只有所有版式都违规（极端混排）才退回全集，避免排版崩掉。
+    const evaluated: Candidate[] = list.map((t, k) =>
       evaluate(t, items, area.w, area.h, o.gutter, k)
     )
+    const legal = evaluated.filter((c) => !c.illegalStack)
+    const all: Candidate[] = legal.length ? legal : evaluated
 
     // 1) 常规版式够不够 42mm？不够才允许应急的整行叠放
     const normal = all.filter((c) => !c.emergency)
@@ -936,7 +994,7 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
     //    按同构组比对——「左二右二·窄/宽」这类镜像对视觉上是同一款，不许连排。
     //    版式池里每种张数都至少有 3 个组，且都有"填充率接近"的替代
     //    （2 张有 上下叠放系 / 一大一小 / 左右并排），所以换款不必牺牲版面。
-    const offPrev = pool.filter((c) => c.group !== prevShape)
+    const offPrev = pool.filter((c) => c.group !== st.prev)
     let finalTier = offPrev.length ? offPrev : pool
 
     // 5.5) 前瞻一步：下一页只剩一个组能达到 42mm 时，本页避开它（若本页还有别的组）。
@@ -953,7 +1011,9 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
         forcedNext.add(landscapeNext ? '左中右·对称' : '上中下·对称')
       } else {
         const nl = templatesFor(nextItems, area)
-        const evals = nl.map((t) => evaluate(t, nextItems, area.w, area.h, o.gutter, 0))
+        const nextEvals = nl.map((t) => evaluate(t, nextItems, area.w, area.h, o.gutter, 0))
+        const nextLegal = nextEvals.filter((c) => !c.illegalStack)
+        const evals = nextLegal.length ? nextLegal : nextEvals
         const normalNext = evals.filter((c) => !c.emergency)
         const normalNextFits = normalNext.some((c) => c.minShort >= minShort - 0.01)
         for (const c of evals) {
@@ -986,40 +1046,28 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
 
     shapeCursor += 1
     usage.set(best.group, (usage.get(best.group) ?? 0) + 1)
-    recentShapes.unshift(best.group)
-    recentShapes.length = Math.min(recentShapes.length, 2)
+    st.recent.unshift(best.group)
+    st.recent.length = Math.min(st.recent.length, 2)
     return best
   }
 
-  projects.forEach((p, pi) => {
-    if (!p.items.length) return
-    const usage = new Map<string, number>()
-    const n = p.items.length
-    const probe: Rect = { x: 0, y: 0, w: W, h: imgH }
-
-    // 超过阈值的"大项目"每页多放几张（用户定的：>10 张的项目每页 6 张）
-    const perPage =
-      o.perPageForLarge && n > o.perPageForLarge.over ? o.perPageForLarge.value : o.maxPerPage
-    let counts = splitCounts(n, perPage, o.maxPagesPerProject)
-
-    /**
-     * 42mm 保护对"4 张挤一页"的唯一例外：
-     * 4 张按 4 张排怎么都小于 42mm 时，降成 3+1 两页（不是默认，是被逼的）。
-     *
-     * 但只有在"拆开真的能变大"时才拆：6:1 这种超宽图拆成 3+1 每张还是 30mm，
-     * 拆了只会多一页还更难看，所以那种情况保持一页、如实报短边不足。
-     */
-    let splitFrom4 = false
-    if (counts.length === 1 && n === 4 && !fitsInOnePage(p.items, probe, o.gutter, minShort)) {
-      if (fitsInOnePage(p.items.slice(0, 3), probe, o.gutter, minShort)) {
-        counts = [3, 1]
-        splitFrom4 = true
-      }
-    }
-
+  /**
+   * 用给定拆法把一个项目排完。返回页面 + 这次排版产生的提示，
+   * 不改外部共享状态（usage 与 st 都是调用方传进来的副本）。
+   */
+  const layoutWithCounts = (
+    p: ProjectPlan,
+    pi: number,
+    counts: number[],
+    usage: Map<string, number>,
+    st: PickState
+  ): { pages: PlannedPage[]; notices: number; minShortest: number; avgFill: number } => {
+    const out: PlannedPage[] = []
+    let notices = 0
+    let minShortest = Infinity
+    let fillSum = 0
     let offset = 0
     counts.forEach((count, pj) => {
-      // 项目信息固定右下角，不再轮换
       const corner: Corner = 'br'
       const isTop = false
       const area: Rect = isTop ? { x: 0, y: o.bandH, w: W, h: imgH } : { x: 0, y: 0, w: W, h: imgH }
@@ -1034,17 +1082,15 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
         nextCount > 0 && offset + count + nextCount <= p.items.length
           ? p.items.slice(offset + count, offset + count + nextCount)
           : null
-      const tpl = pickTemplate(count, items, area, usage, nextItems)
-      prevShape = tpl.group
+      const tpl = pickTemplate(count, items, area, usage, nextItems, st)
+      st.prev = tpl.group
 
       const rects = tpl.rects.map((r) => ({ ...r, x: r.x + area.x, y: r.y + area.y }))
 
-      // 一页只报一条提示
       let notice: string | undefined
       const short = Number.isFinite(tpl.minShort) ? Math.round(tpl.minShort) : null
       const name = p.title ? `「${p.title}」` : ''
       if (short !== null && short < minShort - 0.5) {
-        // 找出最吃亏的那张，报它的真实比例，站主才知道该怎么处理
         let worst = { short: Infinity, aspect: 0 }
         for (const r of rects) {
           const m = Math.min(r.w, r.h)
@@ -1057,12 +1103,12 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
           const where = counts.length > 1 ? `第 ${pj + 1} 页` : ''
           notice = `${name}${where}有一张（${ratio}）短边只有 ${short}mm（低于 ${minShort}mm）：这一页张数已满，可减图或换版式`
         }
+        notices++
       }
-      if (splitFrom4 && pj === 0) {
-        notice = `${name}4 张排一页时最小短边不足 ${minShort}mm，已改用 3+1 两页（预览里可核对）`
-      }
+      if (Number.isFinite(tpl.minShort)) minShortest = Math.min(minShortest, tpl.minShort)
+      fillSum += tpl.fill
 
-      pages.push({
+      out.push({
         project: pi,
         pageInProject: pj,
         pagesInProject: counts.length,
@@ -1079,6 +1125,69 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
 
       offset += count
     })
+    return {
+      pages: out,
+      notices,
+      minShortest,
+      avgFill: out.length ? fillSum / out.length : 0,
+    }
+  }
+
+  /** 拆法的评分：0 提示优先 → 短边大优先 → 填充率高优先 → 页数少优先 */
+  const scoreOf = (r: { notices: number; minShortest: number; avgFill: number; pages: PlannedPage[] }) =>
+    r.notices * 10000 + (minShort - Math.min(r.minShortest, minShort)) * 100 + (1 - r.avgFill) * 1000 + r.pages.length
+
+  projects.forEach((p, pi) => {
+    if (!p.items.length) return
+    const n = p.items.length
+    const probe: Rect = { x: 0, y: 0, w: W, h: imgH }
+    const large = Boolean(o.perPageForLarge && n > o.perPageForLarge.over)
+
+    // 候选拆法：大项目在 4/5/6 之间自选（用户定的"6 不是必须 6"）；
+    // 小项目沿用每页最多 4 张。去重后逐个试排。
+    const perCandidates = large
+      ? Array.from(new Set([6, 5, 4].filter((v) => v <= o.perPageForLarge!.value)))
+      : [o.maxPerPage]
+    const candidates: { counts: number[]; splitFrom4: boolean }[] = []
+    for (const per of perCandidates) {
+      let counts = splitCounts(n, per, o.maxPagesPerProject)
+      let splitFrom4 = false
+      // 42mm 保护对"4 张挤一页"的唯一例外：拆成 3+1（只在真的能变大时拆）
+      if (counts.length === 1 && n === 4 && !fitsInOnePage(p.items, probe, o.gutter, minShort)) {
+        if (fitsInOnePage(p.items.slice(0, 3), probe, o.gutter, minShort)) {
+          counts = [3, 1]
+          splitFrom4 = true
+        }
+      }
+      if (!candidates.some((c) => c.counts.join(',') === counts.join(','))) {
+        candidates.push({ counts, splitFrom4 })
+      }
+    }
+
+    // 试排：每种拆法用独立的 usage / 游标，互不污染；选评分最优的一种正式采用。
+    let best: { pages: PlannedPage[]; usage: Map<string, number>; st: PickState; splitFrom4: boolean; score: number } | null = null
+    for (const cand of candidates) {
+      const trialUsage = new Map<string, number>()
+      const trialState: PickState = { prev: prevShape, recent: [...recentShapes] }
+      const trial = layoutWithCounts(p, pi, cand.counts, trialUsage, trialState)
+      const score = scoreOf(trial)
+      if (!best || score < best.score) {
+        best = { pages: trial.pages, usage: trialUsage, st: trialState, splitFrom4: cand.splitFrom4, score }
+      }
+    }
+    if (!best) return
+
+    // 采用最优拆法：把它的提示文案补齐（4→3+1 例外专属提示），并同步游标状态
+    if (best.splitFrom4 && best.pages.length > 0) {
+      best.pages[0] = {
+        ...best.pages[0],
+        notice: `${p.title ? `「${p.title}」` : ''}4 张排一页时最小短边不足 ${minShort}mm，已改用 3+1 两页（预览里可核对）`,
+      }
+    }
+    pages.push(...best.pages)
+    prevShape = best.st.prev
+    recentShapes.length = 0
+    recentShapes.push(...best.st.recent)
   })
 
   return pages
