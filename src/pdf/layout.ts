@@ -525,10 +525,12 @@ const FLOW_PARTITIONS: Record<number, number[][]> = {
  * 满宽流式：枚举所有行切分，选填充率最高的一种（平手取行数更少、页更整的）。
  * 自成一组（相邻页不同款按组检查）。
  */
-const flowShape: ShapeFn = (items, W, H, gap) => {
+function flowShapeImpl(items: LayoutItem[], W: number, H: number, gap: number, noGrid: boolean): Placed[] {
   let best: Placed[] = []
   let bestFill = -1
   for (const parts of FLOW_PARTITIONS[items.length] ?? [[items.length]]) {
+    // 田字禁用场景：跳过 [2,2] 切分（本质也是四宫格）
+    if (noGrid && parts.length === 2 && parts[0] === 2 && parts[1] === 2) continue
     const rects = flowByPartition(items, W, H, gap, parts)
     const used = rects.reduce((s2, r) => s2 + r.w * r.h, 0)
     const f = used / Math.max(1, W * H)
@@ -539,6 +541,10 @@ const flowShape: ShapeFn = (items, W, H, gap) => {
   }
   return best
 }
+
+const flowShape: ShapeFn = (items, W, H, gap) => flowShapeImpl(items, W, H, gap, false)
+/** 禁田字版的满宽流式：不取 [2,2] 切分 */
+const flowShapeNoGrid: ShapeFn = (items, W, H, gap) => flowShapeImpl(items, W, H, gap, true)
 
 /* ------------------------------------------------------------------ */
 /* 模板表                                                              */
@@ -585,6 +591,37 @@ const TEMPLATES: Record<number, Template[]> = {
     { name: '满宽流式', build: flowShape, group: '满宽流式' },
     { name: '四行叠放', build: fourRows, emergency: true },
   ],
+}
+
+/**
+ * 田字禁令（用户定的硬规则）：
+ * - 横版 + 4 张全竖图 → 禁用田字（竖图被压成窄条，画面占比只剩 ~32%）
+ * - 竖版 + 4 张全横图 → 禁用田字（横图被压成扁条，画面占比只剩 ~49%）
+ *
+ * 只有 4 张且方向"与页面相反地一边倒"时才触发。混排（横竖都有）不禁——
+ * 那种情况有专门的「横竖混排」版式，占比高，不属于用户说的"竖图4张/横图4张"。
+ */
+function gridBanned(items: LayoutItem[], area: { w: number; h: number }): boolean {
+  if (items.length !== 4) return false
+  const landscape = area.w > area.h
+  const allPortrait = items.every((it) => it.aspect < 0.95)
+  const allLandscape = items.every((it) => it.aspect > 1.05)
+  return (landscape && allPortrait) || (!landscape && allLandscape)
+}
+
+/**
+ * 会排出田字的模板：2×2（本身）、横竖混排（纯色时内部退回 2×2）。
+ * 满宽流式单独用 flowShapeNoGrid 处理（只砍 [2,2] 切分，保留其它高分切分）。
+ */
+const GRID_TEMPLATES = new Set(['2×2', '横竖混排'])
+
+/** 当前图组/页面下可用的模板（应用田字禁令） */
+function templatesFor(items: LayoutItem[], area: { w: number; h: number }): Template[] {
+  const base = TEMPLATES[items.length] ?? []
+  if (!gridBanned(items, area)) return base
+  return base
+    .filter((t) => !GRID_TEMPLATES.has(t.name))
+    .map((t) => (t.name === '满宽流式' ? { ...t, build: flowShapeNoGrid } : t))
 }
 
 /**
@@ -678,7 +715,7 @@ export function fitsInOnePage(
   gap: number,
   minShort: number
 ): boolean {
-  const list = TEMPLATES[items.length] ?? []
+  const list = templatesFor(items, area)
   return list.some((t) => evaluate(t, items, area.w, area.h, gap, 0).minShort >= minShort - 0.01)
 }
 
@@ -722,7 +759,7 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
     usage: Map<string, number>,
     nextItems: LayoutItem[] | null
   ): Candidate => {
-    const list = TEMPLATES[count] ?? TEMPLATES[1]
+    const list = templatesFor(items, area)
 
     // 指定的对称版式：
     // 横版 + 恰好三张竖图 → 左中右三列；
@@ -779,7 +816,7 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
         // 下一页会走对称版式的指定通道，组是确定的
         forcedNext.add(landscapeNext ? '左中右·对称' : '上中下·对称')
       } else {
-        const nl = TEMPLATES[nextItems.length] ?? TEMPLATES[1]
+        const nl = templatesFor(nextItems, area)
         const evals = nl.map((t) => evaluate(t, nextItems, area.w, area.h, o.gutter, 0))
         const normalNext = evals.filter((c) => !c.emergency)
         const normalNextFits = normalNext.some((c) => c.minShort >= minShort - 0.01)
