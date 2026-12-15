@@ -963,7 +963,7 @@ export default function PdfApp() {
                 </div>
                 <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground/70">
                   A4 {options.orientation === 'p' ? '竖版' : '横版'}，密度上限 {options.density} 张：每页张数在 4 张与 {options.density} 张之间按版面自动择优，等比不裁切；同一项目内不重复同一种排法。
-                  任何一张短边低于 42mm 会先换版式，换不出就提示你（不硬塞、不自动加页）。
+                  短边下限 42mm（密度 8/10 时放宽到 36/30mm）：低于下限会先换版式，换不出就提示你（不硬塞、不自动加页）。
                 </p>
               </div>
 

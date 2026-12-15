@@ -56,6 +56,9 @@ const MAX_PER_PAGE = 4
 /** 不放大下限：低于这个 DPI 就是在拉伸原图，宁可留白 */
 const MIN_DPI = 120
 
+/** 短边保护随密度放宽的梯度（用户定）：4/6→42mm、8→36mm、10→30mm */
+const MIN_SHORT_BY_DENSITY: Record<number, number> = { 4: 42, 6: 42, 8: 36, 10: 30 }
+
 export interface PageBox {
   w: number
   h: number
@@ -488,8 +491,12 @@ export async function generatePortfolio(
     maxPerPage: MAX_PER_PAGE,
     /** 密度上限（用户选 4/6/8/10）：每页张数在 4 张与上限之间按版面自动择优 */
     density: Math.max(4, Math.min(10, opts.density ?? 6)),
-    /** 短边 42mm 保护：排不下就换版式，换不出就报提示，不硬塞 */
-    minShort: MIN_SHORT_MM,
+    /**
+     * 短边保护（用户定的梯度）：密度 4/6 → 42mm、8 → 36mm、10 → 30mm。
+     * 选高密度 = 明确接受"图更小、塞更多"，下限随之放宽；低于下限仍先换版式、
+     * 换不出就提示，不硬塞。
+     */
+    minShort: MIN_SHORT_BY_DENSITY[Math.max(4, Math.min(10, opts.density ?? 6))] ?? MIN_SHORT_MM,
     seed: opts.layoutSeed ?? 0,
   })
 
