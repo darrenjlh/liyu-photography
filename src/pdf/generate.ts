@@ -425,8 +425,11 @@ export async function generatePortfolio(
   // 4 路并发能把等待时间压到约 1/4，又不至于把浏览器/内存打满。
   const queue: PdfItem[] = [...usedProjects.flatMap((p) => p.items)]
   if (coverItem) {
-    // 给封面一个独立键，避免与项目图 key 冲突
-    queue.unshift({ ...coverItem, key: '__cover__' })
+    // 封面用自带 key（PdfApp 里是 '__hero' 或手动设封面的 item key），
+    // 必须与下面 prepByKey.get(coverItem.key) 一致，否则取不到 → 封面变纯黑。
+    // 若封面 key 恰好与某项目图相同，加后缀隔离，避免被同键覆盖。
+    const key = coverItem.key || '__cover__'
+    queue.unshift({ ...coverItem, key: `__cover::${key}` })
   }
   const poolLimit = 4
   const preps = await Promise.all(
@@ -445,7 +448,7 @@ export async function generatePortfolio(
   const prepByKey = new Map<string, PreparedImage>()
   for (const batch of preps) for (const e of batch) prepByKey.set(e.item.key ?? '', e.prep)
 
-  const coverPrep = coverItem ? prepByKey.get(coverItem.key ?? '__cover__') ?? null : null
+  const coverPrep = coverItem ? prepByKey.get(`__cover::${coverItem.key || '__cover__'}`) ?? null : null
   const loaded: LoadedProject[] = []
   for (const p of usedProjects) {
     const entries: { item: PdfItem; prep: PreparedImage }[] = []
