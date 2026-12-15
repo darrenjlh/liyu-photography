@@ -1,6 +1,6 @@
 import { ArrowDown } from 'lucide-react'
 import { useSettings } from '@/context/SiteSettingsContext'
-import { focalPosition, optimizeImage, srcSet } from '@/lib/image'
+import { focalPosition, optimizeImage } from '@/lib/image'
 
 export function Hero() {
   const s = useSettings()
@@ -11,7 +11,7 @@ export function Hero() {
       {/* 用真实 <img> 而非 CSS 背景：可 srcset 按屏取图、可 fetchpriority 预加载（LCP 关键资源） */}
       <img
         src={optimizeImage(s.heroImage, 2000, s.heroCrop)}
-        srcSet={srcSet(s.heroImage, s.heroCrop)}
+        srcSet={s.heroImageSrcset}
         sizes="100vw"
         alt=""
         fetchPriority="high"

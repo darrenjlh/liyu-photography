@@ -1,0 +1,16 @@
+# Vite 构建产物带内容指纹，文件名变即内容变 → 永久缓存安全，回访秒开
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Hero 封面 WebP 变体在 public/images 下无指纹，文件名固定 → 一周缓存（换图改文件名即可破缓存）
+/images/*.webp
+  Cache-Control: public, max-age=604800
+
+# HTML 是入口，必须每次校验，否则 Cloudflare 新部署后访客拿到的还是旧页面
+/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+# 后台与登录相关页面禁止缓存
+/pdf
+/admin
+  Cache-Control: private, no-store

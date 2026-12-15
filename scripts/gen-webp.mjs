@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 /**
- * 构建前生成 WebP 多档位：src/works/<项目>/<名>-1600.webp / -2400.webp。
+ * 构建前生成 WebP 多档位：src/works/<项目>/<名>-{400,640,960,1600,2400}.webp。
  * · 主图仍是 JPG（PDF 生成器继续用原图），网站用 <img srcset> 按 device 分档
+ *   400=后台胶卷 / 640+960=前台卡片与移动端 / 1600+2400=大屏与灯箱
  * · 幂等：变体已存在且比源图新就跳过，重复构建几乎零耗时
- * · 原图长边不足 1600 的不生成该档（不放大）
+ * · 原图长边不足某档的不生成该档（不放大）
  * 跑法：npm run prebuild（build 前自动执行），也可手动 node scripts/gen-webp.mjs
  */
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 const ROOT = join(process.cwd(), 'src/works')
-/** 400w = 后台胶卷缩略图专用（112px 格 @3x retina）；1600/2400 = 前台展示 */
-const EDGES = [400, 1600, 2400]
+/** 400=后台胶卷 / 640+960=前台卡片与移动端 / 1600+2400=大屏与灯箱 */
+const EDGES = [400, 640, 960, 1600, 2400]
 const QUALITY = 78
-const SKIP_RE = /-(1600|2400)\.webp$/i
+const SKIP_RE = /-(400|640|960|1600|2400)\.webp$/i
 
 let sharp
 try {

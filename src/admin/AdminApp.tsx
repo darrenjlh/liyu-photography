@@ -10,9 +10,10 @@ import { ImageEditor } from './ImageEditor'
  * /admin —— 作品管理后台（站主专用，登录门在 functions/admin.ts）。
  *
  * 能做的事：
- * · 项目层：拖拽/按钮调顺序、下拉改分类、行内改名称/设计师/地址、隐藏项目
+ * · 按分类分组展示；组内拖拽/按钮调顺序（只在本组内生效，不影响别组）
+ * · 下拉改分类、行内改名称/设计师/地址、隐藏项目
  * · 图片层：点「图片」进入 Lightroom 式编辑器（拖拽排序、设封面、隐藏单张）
- * 保存 = 整份清单写入 Cloudflare KV，网站与 PDF 刷新即生效，不用重新构建。
+ * 保存 = 整份清单（仍是一维数组）写入 Cloudflare KV，网站与 PDF 刷新即生效，不用重新构建。
  */
 
 const CATEGORIES: { value: Category; label: string; labelEn: string }[] = [
@@ -21,6 +22,9 @@ const CATEGORIES: { value: Category; label: string; labelEn: string }[] = [
   { value: 'tourism', label: '文旅', labelEn: 'Tourism' },
   { value: 'event', label: '活动记录', labelEn: 'Event' },
 ]
+
+/** 与 Row 里一致的分类兜底：没填 category 的按建筑空间处理 */
+const catOf = (p: ProjectMeta): Category => CATEGORIES.find((c) => c.value === p.category)?.value ?? 'architecture'
 
 type SaveState =
   | { kind: 'idle' }
@@ -67,15 +71,19 @@ interface DragState {
   containerDoc: number
 }
 
+interface GroupItem {
+  p: ProjectMeta
+  /** 该记录在全局一维清单 list 里的下标，用于回写 */
+  gi: number
+}
+
 export default function AdminApp() {
   const [list, setList] = useState<ProjectMeta[] | null>(null)
   const [kvError, setKvError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [save, setSave] = useState<SaveState>({ kind: 'idle' })
-  const [drag, setDrag] = useState<DragState | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const baseline = useRef<string>('')
-  const listWrapRef = useRef<HTMLDivElement>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -103,50 +111,41 @@ export default function AdminApp() {
     [list]
   )
 
-  const move = useCallback((from: number, to: number) => {
-    setList((prev) => {
-      if (!prev || to < 0 || to >= prev.length) return prev
-      const next = [...prev]
-      const [item] = next.splice(from, 1)
-      next.splice(to, 0, item)
-      return next
-    })
-  }, [])
+  /** 按分类把一维清单拆成四组；组内顺序 = 全局数组里的相对顺序 */
+  const groups = useMemo<{ cat: (typeof CATEGORIES)[number]; items: GroupItem[] }[]>(
+    () => CATEGORIES.map((cat) => ({
+      cat,
+      items: list ? list.map((p, gi) => ({ p, gi })).filter(({ p }) => catOf(p) === cat.value) : [],
+    })),
+    [list]
+  )
 
-  const patch = useCallback((index: number, fields: Partial<ProjectMeta>) => {
+  /**
+   * 组内移动：from/to 是本组内的序号，先映射回全局下标，再在全局数组上 splice。
+   * 别的组只有绝对位置变化、相对顺序不变；前台按分类独立过滤，观感只受本组顺序影响。
+   */
+  const moveInGroup = useCallback((category: Category, from: number, to: number) => {
     setList((prev) => {
       if (!prev) return prev
+      const gIdxs = prev.map((p, i) => ({ p, i })).filter(({ p }) => catOf(p) === category).map(({ i }) => i)
+      if (from < 0 || from >= gIdxs.length || to < 0 || to >= gIdxs.length || from === to) return prev
+      const gFrom = gIdxs[from]
+      const gTo = gIdxs[to]
       const next = [...prev]
-      next[index] = { ...next[index], ...fields }
+      const [item] = next.splice(gFrom, 1)
+      next.splice(gTo, 0, item)
       return next
     })
   }, [])
 
-  /** 拖拽把手按下：指针拖拽（无幽灵幻影，边缘自动滚动，松手即落位） */
-  const startRowDrag = useCallback(
-    (i: number, e: React.PointerEvent) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return
-      e.preventDefault()
-      const wrap = listWrapRef.current
-      if (!wrap) return
-      const items = Array.from(wrap.querySelectorAll<HTMLElement>('[data-row]'))
-      if (items.length < 2) return
-      const containerDoc = wrap.getBoundingClientRect().top + window.scrollY
-      startPointerDrag({
-        axis: 'y',
-        scrollEl: null,
-        items,
-        dragIndex: i,
-        pointer: e.clientY,
-        onFrame: (f: DragFrame) => setDrag({ index: i, offset: f.offset, insertion: f.insertion, indicatorDoc: f.indicatorDoc, containerDoc }),
-        onEnd: (ins) => {
-          setDrag(null)
-          if (ins != null && ins !== i) move(i, ins)
-        },
-      })
-    },
-    [move]
-  )
+  const patch = useCallback((gi: number, fields: Partial<ProjectMeta>) => {
+    setList((prev) => {
+      if (!prev || gi < 0 || gi >= prev.length) return prev
+      const next = [...prev]
+      next[gi] = { ...next[gi], ...fields }
+      return next
+    })
+  }, [])
 
   const doSave = useCallback(async (overrideList?: ProjectMeta[]) => {
     if (!list) return
@@ -234,7 +233,7 @@ export default function AdminApp() {
           <div>
             <h1 className="font-display text-lg tracking-widest">作品管理 WORKS ADMIN</h1>
             <p className="mt-0.5 text-[11px] tracking-wider text-muted-foreground">
-              {editing ? `正在编辑图片：${editingMeta?.title ?? editing}` : `${list.length} 个项目 · 顺序即网站显示顺序 · 保存后刷新网站立即生效`}
+              {editing ? `正在编辑图片：${editingMeta?.title ?? editing}` : `${list.length} 个项目 · 按分类分组 · 组内顺序即网站显示顺序 · 保存后刷新立即生效`}
             </p>
           </div>
           <ViewToggle />
@@ -317,39 +316,106 @@ export default function AdminApp() {
           />
         ) : (
           <>
-            <div ref={listWrapRef} className="relative space-y-2.5">
-              {drag && (
-                <div
-                  className="pointer-events-none absolute left-2 right-2 z-20 h-0.5 bg-foreground"
-                  style={{ top: drag.indicatorDoc - drag.containerDoc }}
-                />
-              )}
-              {list.map((p, i) => (
-                <Row
-                  key={p.folder}
-                  item={p}
-                  index={i}
-                  total={list.length}
-                  coverUrl={coverMap[p.folder]}
-                  isDragging={drag?.index === i}
-                  dragOffset={drag?.index === i ? drag.offset : 0}
-                  onMove={move}
-                  onPatch={(fields) => patch(i, fields)}
-                  onEdit={() => setEditing(p.folder)}
-                  onHandleDown={(e) => startRowDrag(i, e)}
+            <div className="space-y-9">
+              {groups.map(({ cat, items }) => (
+                <CategoryGroup
+                  key={cat.value}
+                  cat={cat}
+                  items={items}
+                  onMove={moveInGroup}
+                  onPatch={patch}
+                  onEdit={(folder) => setEditing(folder)}
                 />
               ))}
             </div>
             <p className="mt-8 text-[11px] leading-relaxed text-muted-foreground">
-              提示：按住行首 ⠿ 上下拖动调顺序（拖到屏幕边缘会自动滚动），▲▼ 也可微调；
+              提示：项目已按分类分组，按住行首 ⠿ 可在本组内上下拖动调顺序（只有拖到本组上下边缘才自动滚动），▲▼ 也可组内微调；
               点「图片」进入单项目编辑（拖缩略图排序、设封面、隐藏单张）；
-              隐藏的项目/图片不删数据，随时可恢复；新导入的项目会自动出现在列表末尾。
+              隐藏的项目/图片不删数据，随时可恢复；改「分类」下拉会把项目移到对应组，保存后生效。
               名称/地点留空则显示构建期默认值。
             </p>
           </>
         )}
       </main>
     </div>
+  )
+}
+
+interface CategoryGroupProps {
+  cat: (typeof CATEGORIES)[number]
+  items: GroupItem[]
+  onMove: (category: Category, from: number, to: number) => void
+  onPatch: (gi: number, fields: Partial<ProjectMeta>) => void
+  onEdit: (folder: string) => void
+}
+
+/** 单个分类分组：自己管理拖拽容器、指示线与指针拖拽状态，组内索引独立 */
+function CategoryGroup({ cat, items, onMove, onPatch, onEdit }: CategoryGroupProps) {
+  const listWrapRef = useRef<HTMLDivElement>(null)
+  const [drag, setDrag] = useState<DragState | null>(null)
+
+  const startRowDrag = useCallback(
+    (i: number, e: React.PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      e.preventDefault()
+      const wrap = listWrapRef.current
+      if (!wrap) return
+      const rows = Array.from(wrap.querySelectorAll<HTMLElement>('[data-row]'))
+      if (rows.length < 2) return
+      const containerDoc = wrap.getBoundingClientRect().top + window.scrollY
+      startPointerDrag({
+        axis: 'y',
+        scrollEl: null,
+        items: rows,
+        dragIndex: i,
+        pointer: e.clientY,
+        onFrame: (f: DragFrame) => setDrag({ index: i, offset: f.offset, insertion: f.insertion, indicatorDoc: f.indicatorDoc, containerDoc }),
+        onEnd: (ins) => {
+          setDrag(null)
+          if (ins != null && ins !== i) onMove(cat.value, i, ins)
+        },
+      })
+    },
+    [onMove, cat.value]
+  )
+
+  return (
+    <section aria-label={`${cat.label}分类`}>
+      <div className="mb-3 flex items-baseline gap-3 border-b border-border/70 pb-2">
+        <h2 className="font-display text-base tracking-widest">{cat.label}</h2>
+        <span className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">{cat.labelEn}</span>
+        <span className="ml-1 font-mono text-[11px] text-muted-foreground">{items.length}</span>
+      </div>
+      {items.length === 0 ? (
+        <div className="border border-dashed border-border/70 px-4 py-6 text-center text-xs tracking-wider text-muted-foreground">
+          暂无项目
+        </div>
+      ) : (
+        <div ref={listWrapRef} className="relative space-y-2.5">
+          {drag && (
+            <div
+              className="pointer-events-none absolute left-2 right-2 z-20 h-0.5 bg-foreground"
+              style={{ top: drag.indicatorDoc - drag.containerDoc }}
+            />
+          )}
+          {items.map(({ p, gi }, i) => (
+            <Row
+              key={p.folder}
+              item={p}
+              index={i}
+              total={items.length}
+              coverUrl={coverMap[p.folder]}
+              isDragging={drag?.index === i}
+              dragOffset={drag?.index === i ? drag.offset : 0}
+              onMove={(from, to) => onMove(cat.value, from, to)}
+              onPatch={(fields) => onPatch(gi, fields)}
+              onEdit={() => onEdit(p.folder)}
+              onHandleDown={(e) => startRowDrag(i, e)}
+            />
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -379,7 +445,7 @@ function Row({ item, index, total, coverUrl, isDragging, dragOffset, onMove, onP
       <span
         onPointerDown={onHandleDown}
         className="cursor-grab select-none touch-none text-muted-foreground/60 active:cursor-grabbing"
-        title="按住拖动调顺序"
+        title="按住在本组内拖动调顺序"
       >
         ⠿
       </span>
@@ -390,13 +456,13 @@ function Row({ item, index, total, coverUrl, isDragging, dragOffset, onMove, onP
           onClick={() => onMove(index, index - 1)}
           disabled={index === 0}
           className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-25"
-          aria-label="上移"
+          aria-label="组内上移"
         >▲</button>
         <button
           onClick={() => onMove(index, index + 1)}
           disabled={index === total - 1}
           className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-25"
-          aria-label="下移"
+          aria-label="组内下移"
         >▼</button>
       </div>
 

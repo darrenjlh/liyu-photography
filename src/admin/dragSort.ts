@@ -34,6 +34,17 @@ interface DragConfig {
 const EDGE = 90
 const MAX_SPEED = 22
 
+/**
+ * 边缘自动滚动速度（纯函数，便于回归测试）。
+ * rel = 指针相对滚动容器可视区起点的偏移，必须是【视口坐标】差值；
+ * 靠近起点(上/左边界) → 负速（向上/左滚）；靠近末端(下/右边界) → 正速；中间为 0。
+ */
+export function edgeScrollVelocity(rel: number, scrollSize: number, edge = EDGE, maxSpeed = MAX_SPEED): number {
+  if (rel < edge) return -Math.round(maxSpeed * (1 - Math.max(rel, 0) / edge))
+  if (rel > scrollSize - edge) return Math.round(maxSpeed * (1 - Math.min(scrollSize - rel, edge) / edge))
+  return 0
+}
+
 export function startPointerDrag(cfg: DragConfig): void {
   const { axis, scrollEl, items, dragIndex, pointer: startPointer, onFrame, onEnd } = cfg
   if (items.length < 2 || dragIndex < 0 || dragIndex >= items.length) {
@@ -87,7 +98,10 @@ export function startPointerDrag(cfg: DragConfig): void {
     if (ended) return
 
     // —— 自动滚动：拖到边缘时朝边缘方向滚，速度随深入程度加大 ——
-    const pointerClient = horizontal ? curPointer - window.scrollX : curPointer - window.scrollY
+    // 关键：curPointer 来自 e.clientY / e.clientX，是【视口坐标】；不能再减 window.scrollY/X，
+    // 否则页面滚过一段后 rel 被算成巨大负值，中间位置也被误判成贴上边界而自动滚动。
+    // scrollStart / scrollSize 同样取视口坐标（getBoundingClientRect + innerWidth/Height），两者同系。
+    const pointerClient = curPointer
     const viewSize = horizontal ? window.innerWidth : window.innerHeight
     const scrollStart = horizontal
       ? (scrollEl ? scrollEl.getBoundingClientRect().left : 0)
@@ -96,9 +110,7 @@ export function startPointerDrag(cfg: DragConfig): void {
       ? (horizontal ? scrollEl.getBoundingClientRect().width : scrollEl.getBoundingClientRect().height)
       : viewSize
     const rel = pointerClient - scrollStart
-    let v = 0
-    if (rel < EDGE) v = -Math.round(MAX_SPEED * (1 - Math.max(rel, 0) / EDGE))
-    else if (rel > scrollSize - EDGE) v = Math.round(MAX_SPEED * (1 - Math.min(scrollSize - rel, EDGE) / EDGE))
+    const v = edgeScrollVelocity(rel, scrollSize)
     if (v !== 0) {
       if (scrollEl) {
         if (horizontal) scrollEl.scrollLeft += v

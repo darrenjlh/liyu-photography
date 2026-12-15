@@ -24,6 +24,8 @@ dist-ssr
 *.sw?
 
 # gen-webp 生成的 srcset 档位（构建时自动生成，不进仓库）
+src/works/**/*-400.webp
+src/works/**/*-640.webp
+src/works/**/*-960.webp
 src/works/**/*-1600.webp
 src/works/**/*-2400.webp
-src/works/**/*-400.webp

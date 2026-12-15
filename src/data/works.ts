@@ -53,8 +53,8 @@ interface Built {
   warnings: string[]
 }
 
-/** 构建期脚本（gen-webp.mjs）按 `<名>-400/-1600/-2400.webp` 生成变体 */
-const VARIANT_RE = /-(400|1600|2400)\.webp$/i
+/** 构建期脚本（gen-webp.mjs）按 `<名>-{400,640,960,1600,2400}.webp` 生成变体 */
+const VARIANT_RE = /-(400|640|960|1600|2400)\.webp$/i
 
 function build(): Built {
   const warnings: string[] = []
@@ -89,19 +89,18 @@ function build(): Built {
     for (const p of primaries) {
       images.push(p.url)
       const stem = p.file.replace(/\.(jpe?g|png|avif)$/i, '')
-      const v400 = variantByFile.get(`${stem}-400.webp`)
-      const v1600 = variantByFile.get(`${stem}-1600.webp`)
-      const v2400 = variantByFile.get(`${stem}-2400.webp`)
+      // 有任一 webp 档就用 srcset；不再挂 3000w 原图尾档（浏览器最多取 2400w webp，省流量）
+      const variants = [
+        [400, variantByFile.get(`${stem}-400.webp`)],
+        [640, variantByFile.get(`${stem}-640.webp`)],
+        [960, variantByFile.get(`${stem}-960.webp`)],
+        [1600, variantByFile.get(`${stem}-1600.webp`)],
+        [2400, variantByFile.get(`${stem}-2400.webp`)],
+      ] as const
+      const hasVariant = variants.some(([, url]) => url)
       srcsets.push(
-        v400 || v1600 || v2400
-          ? [
-              v400 && `${v400} 400w`,
-              v1600 && `${v1600} 1600w`,
-              v2400 && `${v2400} 2400w`,
-              `${p.url} 3000w`,
-            ]
-              .filter(Boolean)
-              .join(', ')
+        hasVariant
+          ? variants.filter(([, url]) => url).map(([w, url]) => `${url} ${w}w`).join(', ')
           : undefined
       )
     }

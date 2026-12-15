@@ -87,6 +87,8 @@ export interface SiteSettings {
   brandEn: string
   /** 首屏背景图 URL（Sanity CDN 或本地路径） */
   heroImage?: string
+  /** 首屏背景图 WebP 多档 srcset（960/1600/2400），大幅降低首屏流量 */
+  heroImageSrcset?: string
   /** PDF 作品集封面图 URL：不填时回退到 heroImage（只影响 PDF，不影响网站首页） */
   pdfCoverImage?: string
   /** 首屏焦点与裁切 */

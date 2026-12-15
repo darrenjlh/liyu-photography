@@ -38,6 +38,12 @@ export function defaultSettings(): SiteSettings {
     brandEn: siteConfig.brandEn,
     /** 首页背景 = PDF 封面，两处保持一致（用户定的规则） */
     heroImage: '/images/cover-leo-7248.jpg',
+    /** 首屏 WebP 多档：手机 186KB / 平板 482KB / 大屏 958KB，替代 2.4MB 原图 */
+    heroImageSrcset: [
+      '/images/cover-leo-7248-960.webp 960w',
+      '/images/cover-leo-7248-1600.webp 1600w',
+      '/images/cover-leo-7248-2400.webp 2400w',
+    ].join(', '),
     /** PDF 作品集封面：LEO-LEO_7248（建筑）。不填则回退到 heroImage */
     pdfCoverImage: '/images/cover-leo-7248.jpg',
     heroTitle: siteConfig.heroName,
