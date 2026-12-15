@@ -47,7 +47,6 @@ const A4: Record<Orientation, { w: number; h: number }> = {
 const MARGIN = 15
 const GUTTER = 8
 const CAPTION_H = 6
-const FOOTER_H = 10
 /** 项目名称/介绍条的高度：竖版能放两行介绍，横版只放一行 */
 const BAND_H: Record<Orientation, number> = { p: 34, l: 28 }
 
@@ -481,7 +480,8 @@ export async function generatePortfolio(
   const pages = planBook(plans, {
     contentW: box.contentW,
     contentH: box.contentH,
-    footerH: FOOTER_H,
+    /** 页脚已并入文案带（页码贴左侧同一行），footerH 归零把高度还给图片区 */
+    footerH: 0,
     bandH: box.bandH,
     gutter: GUTTER,
     captionH,
@@ -533,7 +533,6 @@ export async function generatePortfolio(
 
   // ---- 作品页 ----
   const footerName = (texts.client || texts.project || '').trim()
-  const footerY = box.margin + box.contentH - FOOTER_H
 
   for (let pi = 0; pi < pages.length; pi++) {
     const page = pages[pi]
@@ -579,23 +578,23 @@ export async function generatePortfolio(
     const band = drawProjectBand(lp.project, page, seq, loaded.length, box)
     doc.addImage(band.png, 'PNG', box.margin + band.x, box.margin + band.y, band.w, band.h)
 
-    // 页脚：客户名 + 页码
+    // 页码（+客户名）：与文案带顶行同一基线、贴左侧，不再单独占一条页脚
     const pageNo = doc.getNumberOfPages()
-    const footer = textLayer(box.margin, footerY, box.contentW, FOOTER_H, (ctx) => {
-      if (footerName) {
-        setFont(ctx, 2.5, 400)
-        ctx.fillStyle = '#b0b0b0'
-        ctx.fillText(footerName, px(box.margin), px(footerY + 7.4))
-      }
-      const num = `${String(pageNo).padStart(2, '0')} / ${String(totalPages).padStart(2, '0')}`
-      setFont(ctx, 2.5, 400)
-      ctx.fillStyle = '#b0b0b0'
-      // 项目信息固定占右下角，页码改到页脚居中，避免压到项目文案
-      ctx.textAlign = 'center'
-      ctx.fillText(num, px(box.w / 2), px(footerY + 7.4))
-      ctx.textAlign = 'left'
+    const num = `${String(pageNo).padStart(2, '0')} / ${String(totalPages).padStart(2, '0')}`
+    const leftText = footerName ? `${footerName}   ·   ${num}` : num
+    const pageNoLayer = textLayer(0, page.band.y, box.contentW, 10, (ctx) => {
+      setFont(ctx, 2.1, 400)
+      ctx.fillStyle = '#b5b5b5'
+      ctx.fillText(leftText, px(0), px(page.band.y + 7))
     })
-    doc.addImage(footer.png, 'PNG', footer.x, footer.y, footer.w, footer.h)
+    doc.addImage(
+      pageNoLayer.png,
+      'PNG',
+      box.margin + pageNoLayer.x,
+      box.margin + pageNoLayer.y,
+      pageNoLayer.w,
+      pageNoLayer.h
+    )
   }
 
   // ---- 封底 ----
