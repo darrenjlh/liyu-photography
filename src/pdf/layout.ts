@@ -525,12 +525,24 @@ const FLOW_PARTITIONS: Record<number, number[][]> = {
  * 满宽流式：枚举所有行切分，选填充率最高的一种（平手取行数更少、页更整的）。
  * 自成一组（相邻页不同款按组检查）。
  */
-function flowShapeImpl(items: LayoutItem[], W: number, H: number, gap: number, noGrid: boolean): Placed[] {
+type FlowMode = 'normal' | 'noGrid' | 'onlyRow' | 'onlyCol'
+
+/**
+ * 满宽流式切分。parts 里每个数 = 那一行放几张：
+ * - [4] = 一行 4 张（左右并排）
+ * - [1,1,1,1] = 四行各 1 张（上下叠）
+ * mode 用来限制"顺着图片方向"：
+ * - onlyRow：只许一行并排（横版配竖图时用，竖图该左右排）
+ * - onlyCol：只许每行一张地叠（竖版配横图时用，横图该上下叠）
+ * - noGrid：只砍 [2,2] 田字（旧规则，保留兼容）
+ */
+function flowShapeImpl(items: LayoutItem[], W: number, H: number, gap: number, mode: FlowMode): Placed[] {
   let best: Placed[] = []
   let bestFill = -1
   for (const parts of FLOW_PARTITIONS[items.length] ?? [[items.length]]) {
-    // 田字禁用场景：跳过 [2,2] 切分（本质也是四宫格）
-    if (noGrid && parts.length === 2 && parts[0] === 2 && parts[1] === 2) continue
+    if (mode === 'onlyRow' && parts.length !== 1) continue
+    if (mode === 'onlyCol' && !parts.every((p) => p === 1)) continue
+    if (mode === 'noGrid' && parts.length === 2 && parts[0] === 2 && parts[1] === 2) continue
     const rects = flowByPartition(items, W, H, gap, parts)
     const used = rects.reduce((s2, r) => s2 + r.w * r.h, 0)
     const f = used / Math.max(1, W * H)
@@ -542,9 +554,9 @@ function flowShapeImpl(items: LayoutItem[], W: number, H: number, gap: number, n
   return best
 }
 
-const flowShape: ShapeFn = (items, W, H, gap) => flowShapeImpl(items, W, H, gap, false)
-/** 禁田字版的满宽流式：不取 [2,2] 切分 */
-const flowShapeNoGrid: ShapeFn = (items, W, H, gap) => flowShapeImpl(items, W, H, gap, true)
+const flowShape: ShapeFn = (items, W, H, gap) => flowShapeImpl(items, W, H, gap, 'normal')
+const flowShapeOnlyRow: ShapeFn = (items, W, H, gap) => flowShapeImpl(items, W, H, gap, 'onlyRow')
+const flowShapeOnlyCol: ShapeFn = (items, W, H, gap) => flowShapeImpl(items, W, H, gap, 'onlyCol')
 
 /* ------------------------------------------------------------------ */
 /* 模板表                                                              */
@@ -593,35 +605,65 @@ const TEMPLATES: Record<number, Template[]> = {
   ],
 }
 
+type DirectionRule = 'portraitOnLandscape' | 'landscapeOnPortrait' | null
+
 /**
- * 田字禁令（用户定的硬规则）：
- * - 横版 + 4 张全竖图 → 禁用田字（竖图被压成窄条，画面占比只剩 ~32%）
- * - 竖版 + 4 张全横图 → 禁用田字（横图被压成扁条，画面占比只剩 ~49%）
+ * 方向禁令（用户定的硬规则）：
+ * - 横版页面 + 全是竖图 → 不许上下叠（竖图该左右并排，占满高度）
+ * - 竖版页面 + 全是横图 → 不许左右排（横图该上下叠，铺满宽度）
  *
- * 只有 4 张且方向"与页面相反地一边倒"时才触发。混排（横竖都有）不禁——
- * 那种情况有专门的「横竖混排」版式，占比高，不属于用户说的"竖图4张/横图4张"。
+ * 只在"方向一边倒且与页面相反"时触发。混排（横竖都有）不禁：
+ * 那种情况有专门的「横竖混排」版式，占比本来就高。
+ * 同样张数、同样方向的判定用于板式和满宽流式的切分，保持一致。
  */
-function gridBanned(items: LayoutItem[], area: { w: number; h: number }): boolean {
-  if (items.length !== 4) return false
+function directionRule(items: LayoutItem[], area: { w: number; h: number }): DirectionRule {
+  if (!items.length) return null
   const landscape = area.w > area.h
   const allPortrait = items.every((it) => it.aspect < 0.95)
   const allLandscape = items.every((it) => it.aspect > 1.05)
-  return (landscape && allPortrait) || (!landscape && allLandscape)
+  if (landscape && allPortrait) return 'portraitOnLandscape'
+  if (!landscape && allLandscape) return 'landscapeOnPortrait'
+  return null
 }
 
 /**
- * 会排出田字的模板：2×2（本身）、横竖混排（纯色时内部退回 2×2）。
- * 满宽流式单独用 flowShapeNoGrid 处理（只砍 [2,2] 切分，保留其它高分切分）。
+ * 各方向禁令下要剔除的固定模板（按几何主轴，不靠名字猜）：
+ * - 横版全竖：剔除一切"多行叠放"结构 —— 竖图被横向切成条，画面很小。
+ * - 竖版全横：剔除一切"多列并排"结构 —— 横图被纵向切成条，画面很小。
+ * 2×2 / 横竖混排 / 满宽流式 在两种情况下都要特殊处理，单列在下面。
  */
+const DROP_ON_PORTRAIT_IN_LANDSCAPE = new Set([
+  '上下叠放', '上下叠放·偏',       // 2 张上下叠
+  '上一下二', '上二下一',           // 3 张上下列
+  '三行叠放',                       // 3 行
+  '一大三小', '三上一下',           // 4 张上下列
+  '四行叠放',                       // 4 行
+])
+const DROP_ON_LANDSCAPE_IN_PORTRAIT = new Set([
+  '左右并排', '一大一小',           // 2 张左右
+  '左一右二', '左二右一',           // 3 张左右列
+  '左一右三',                       // 4 张左大右三
+  '左二右二·窄', '左二右二·宽',     // 4 张两列
+])
+/** 两种禁令都要砍的田字系：2×2 本身、横竖混排（纯色时退回 2×2）、满宽流式[2,2] */
 const GRID_TEMPLATES = new Set(['2×2', '横竖混排'])
 
-/** 当前图组/页面下可用的模板（应用田字禁令） */
+/** 当前图组/页面下可用的模板（应用方向禁令） */
 function templatesFor(items: LayoutItem[], area: { w: number; h: number }): Template[] {
   const base = TEMPLATES[items.length] ?? []
-  if (!gridBanned(items, area)) return base
+  const rule = directionRule(items, area)
+  if (!rule) return base
+  const drop = rule === 'portraitOnLandscape'
+    ? DROP_ON_PORTRAIT_IN_LANDSCAPE
+    : DROP_ON_LANDSCAPE_IN_PORTRAIT
   return base
-    .filter((t) => !GRID_TEMPLATES.has(t.name))
-    .map((t) => (t.name === '满宽流式' ? { ...t, build: flowShapeNoGrid } : t))
+    .filter((t) => !GRID_TEMPLATES.has(t.name) && !drop.has(t.name))
+    .map((t) => {
+      if (t.name !== '满宽流式') return t
+      // 满宽流式也要顺方向：横版全竖只许左右并排，竖版全横只许上下叠
+      const build = rule === 'portraitOnLandscape' ? flowShapeOnlyRow : flowShapeOnlyCol
+      return { ...t, build }
+    })
 }
 
 /**
