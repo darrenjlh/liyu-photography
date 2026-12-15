@@ -134,6 +134,23 @@
       "title": "富启睿Fortrea",
       "category": "architecture",
       "location": "上海"
+    },
+    {
+      "folder": "greenhouse",
+      "title": "上海温室花园",
+      "category": "tourism",
+      "client": "大众点评"
+    },
+    {
+      "folder": "disney-skating",
+      "title": "上海迪士尼圣诞滑冰场",
+      "category": "tourism"
+    },
+    {
+      "folder": "rockbund-market",
+      "title": "洛克外滩源圣诞市集",
+      "category": "tourism",
+      "client": "ShanghaiWOW!"
     }
   ]
 }
