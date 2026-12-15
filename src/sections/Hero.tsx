@@ -1,4 +1,3 @@
-import { ArrowDown } from 'lucide-react'
 import { useSettings } from '@/context/SiteSettingsContext'
 import { focalPosition, optimizeImage } from '@/lib/image'
 
@@ -37,10 +36,6 @@ export function Hero() {
           </p>
         )}
       </div>
-
-      <a href="#about" className="absolute bottom-8 left-1/2 z-10 -translate-x-1/2 text-white/80 transition-colors hover:text-white" aria-label="向下滚动 Scroll down">
-        <ArrowDown size={22} strokeWidth={1} className="animate-bounce" />
-      </a>
     </section>
   )
 }
