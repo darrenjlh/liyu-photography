@@ -41,8 +41,10 @@ const CATEGORIES: { value: Work['category']; label: string; labelEn: string }[] 
 /** 选择与设置 */
 const BOOK_KEY = 'liyu-pdf-book-v2'
 
-/** 一页最多 4 张，页数不设上限 */
+/** 一页最多 4 张；一个项目超过 10 张时改用每页 6 张（页数不设上限） */
 const MAX_PER_PAGE = 4
+const LARGE_OVER = 10
+const LARGE_PER_PAGE = 6
 const LOCAL_ID = 'local'
 
 interface LocalImage {
@@ -83,7 +85,8 @@ function stripExt(name: string) {
 
 function pagesFor(count: number) {
   if (count <= 0) return 0
-  return Math.ceil(count / MAX_PER_PAGE)
+  const per = count > LARGE_OVER ? LARGE_PER_PAGE : MAX_PER_PAGE
+  return Math.ceil(count / per)
 }
 
 export default function PdfApp() {
@@ -612,7 +615,7 @@ export default function PdfApp() {
           </div>
 
           <p className="mt-3 text-[10px] leading-relaxed text-muted-foreground/80">
-            一个项目按张数自动分页、每页最多 4 张，页数不设上限，项目之间不共用页面。连续两页不会用完全相同的排法。
+            一个项目按张数自动分页（每页最多 4 张，超过 10 张的项目每页 6 张），页数不设上限，项目之间不共用页面。连续两页不会用完全相同的排法。
           </p>
 
           {status === 'empty' && localImages.length === 0 && (
@@ -866,7 +869,7 @@ export default function PdfApp() {
                   </span>
                 </div>
                 <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground/70">
-                  A4 {options.orientation === 'p' ? '竖版' : '横版'}，每页最多 4 张，等比不裁切；同一项目内不重复同一种排法。
+                  A4 {options.orientation === 'p' ? '竖版' : '横版'}，每页最多 4 张（超过 10 张的项目每页 6 张），等比不裁切；同一项目内不重复同一种排法。
                   任何一张短边低于 42mm 会先换版式，换不出就提示你（不硬塞、不自动加页）。
                 </p>
               </div>

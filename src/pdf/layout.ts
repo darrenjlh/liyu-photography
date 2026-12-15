@@ -55,8 +55,13 @@ export interface LayoutOpts {
   gutter: number
   /** 每张图下方的说明高度，0 = 不显示 */
   captionH: number
-  /** 每页最多几张 */
+  /** 每页最多几张（小项目默认值） */
   maxPerPage: number
+  /**
+   * 大项目专用每页张数：项目总张数 > over 时改用 value。
+   * 例：{ over: 10, value: 6 } → 一个项目超过 10 张就每页放 6 张。
+   */
+  perPageForLarge?: { over: number; value: number }
   /** 每个项目最多几页（默认不限） */
   maxPagesPerProject?: number
   /**
@@ -445,6 +450,58 @@ const fourMixedOrient: ShapeFn = (items, W, H, gap) => {
   return (b.minShort > a.minShort ? b : a).rects
 }
 
+/* --------------------- 5 / 6 张（大项目每页 6 张） --------------------- */
+
+/** 按 rows×cols 均分格子，每张等比居中放进格子（不裁切、不放大） */
+function gridCells(items: LayoutItem[], W: number, H: number, gap: number, rows: number, cols: number): Placed[] {
+  const cw = (W - gap * (cols - 1)) / cols
+  const ch = (H - gap * (rows - 1)) / rows
+  return items.slice(0, rows * cols).map((it, i) => {
+    const r = Math.floor(i / cols)
+    const c = i % cols
+    return fitInCell(it, i, { x: c * (cw + gap), y: r * (ch + gap), w: cw, h: ch })
+  })
+}
+
+/** 6 张：2 行 3 列 / 3 行 2 列 */
+const sixGrid23: ShapeFn = (items, W, H, gap) => gridCells(items, W, H, gap, 2, 3)
+const sixGrid32: ShapeFn = (items, W, H, gap) => gridCells(items, W, H, gap, 3, 2)
+/** 6 张：左 1 大 + 右 5 竖叠 / 镜像 */
+const sixLeft1: ShapeFn = (items, W, H, gap) => {
+  const lw = W * 0.34
+  const left = colOf(items, [0], 0, 0, lw, H, gap)
+  const right = colOf(items, [1, 2, 3, 4, 5], lw + gap, 0, W - lw - gap, H, gap)
+  return [...left.rects, ...right.rects]
+}
+const sixRight1: ShapeFn = (items, W, H, gap) => {
+  const rw = W * 0.34
+  const right = colOf(items, [5], W - rw, 0, rw, H, gap)
+  const left = colOf(items, [0, 1, 2, 3, 4], 0, 0, W - rw - gap, H, gap)
+  return [...left.rects, ...right.rects]
+}
+
+/** 5 张：上 2 下 3 / 上 3 下 2（不等行高，避免空一行） */
+function fiveTop(items: LayoutItem[], W: number, H: number, gap: number, top: number): Placed[] {
+  const topH = H * 0.42
+  const a = rowOf(items, Array.from({ length: top }, (_, i) => i), 0, 0, W, topH, gap)
+  const b = rowOf(items, Array.from({ length: 5 - top }, (_, i) => top + i), 0, 0, W, H - a.h - gap, gap)
+  const total = a.h + gap + b.h
+  const y0 = (H - total) / 2
+  return [
+    ...a.rects.map((r) => ({ ...r, y: y0 })),
+    ...b.rects.map((r) => ({ ...r, y: y0 + a.h + gap })),
+  ]
+}
+const fiveTop23: ShapeFn = (items, W, H, gap) => fiveTop(items, W, H, gap, 2)
+const fiveTop32: ShapeFn = (items, W, H, gap) => fiveTop(items, W, H, gap, 3)
+/** 5 张：左 1 大 + 右 4 竖叠 */
+const fiveLeft1: ShapeFn = (items, W, H, gap) => {
+  const lw = W * 0.4
+  const left = colOf(items, [0], 0, 0, lw, H, gap)
+  const right = colOf(items, [1, 2, 3, 4], lw + gap, 0, W - lw - gap, H, gap)
+  return [...left.rects, ...right.rects]
+}
+
 /* ------------------------------------------------------------------ */
 /* 新增：满宽流式（justified 杂志式排版）                                */
 /* ------------------------------------------------------------------ */
@@ -518,6 +575,25 @@ const FLOW_PARTITIONS: Record<number, number[][]> = {
     [2, 1, 1],
     [1, 1, 2],
     [1, 1, 1, 1],
+  ],
+  // 5 / 6 张（大项目每页）：靠前仍优先行数少
+  5: [
+    [2, 3],
+    [3, 2],
+    [5],
+    [1, 4],
+    [4, 1],
+    [1, 1, 1, 1, 1],
+  ],
+  6: [
+    [3, 3],
+    [2, 2, 2],
+    [6],
+    [2, 4],
+    [4, 2],
+    [3, 2, 1],
+    [1, 2, 3],
+    [1, 1, 1, 1, 1, 1],
   ],
 }
 
@@ -603,6 +679,19 @@ const TEMPLATES: Record<number, Template[]> = {
     { name: '满宽流式', build: flowShape, group: '满宽流式' },
     { name: '四行叠放', build: fourRows, emergency: true },
   ],
+  5: [
+    { name: '上二下三', build: fiveTop23, group: '五行格' },
+    { name: '上三下二', build: fiveTop32, group: '五行格' },
+    { name: '左一右四', build: fiveLeft1 },
+    { name: '满宽流式', build: flowShape, group: '满宽流式' },
+  ],
+  6: [
+    { name: '二行三列', build: sixGrid23, group: '六行格' },
+    { name: '三行二列', build: sixGrid32, group: '六行格' },
+    { name: '左一右五', build: sixLeft1, group: '左大右五' },
+    { name: '右一左五', build: sixRight1, group: '左大右五' },
+    { name: '满宽流式', build: flowShape, group: '满宽流式' },
+  ],
 }
 
 type DirectionRule = 'portraitOnLandscape' | 'landscapeOnPortrait' | null
@@ -638,12 +727,17 @@ const DROP_ON_PORTRAIT_IN_LANDSCAPE = new Set([
   '三行叠放',                       // 3 行
   '一大三小', '三上一下',           // 4 张上下列
   '四行叠放',                       // 4 行
+  '上二下三', '上三下二',           // 5 张上下列
+  '二行三列', '三行二列',           // 6 张多行格
+  '左一右四', '左一右五', '右一左五', // 大图+多张竖叠（右/左列太挤，短边过小）
 ])
 const DROP_ON_LANDSCAPE_IN_PORTRAIT = new Set([
   '左右并排', '一大一小',           // 2 张左右
   '左一右二', '左二右一',           // 3 张左右列
   '左一右三',                       // 4 张左大右三
   '左二右二·窄', '左二右二·宽',     // 4 张两列
+  '二行三列', '三行二列',           // 6 张多行格（每行多张横图并排）
+  '左一右四', '左一右五', '右一左五', // 多列结构
 ])
 /** 两种禁令都要砍的田字系：2×2 本身、横竖混排（纯色时退回 2×2）、满宽流式[2,2] */
 const GRID_TEMPLATES = new Set(['2×2', '横竖混排'])
@@ -903,7 +997,10 @@ export function planBook(projects: ProjectPlan[], o: LayoutOpts): PlannedPage[] 
     const n = p.items.length
     const probe: Rect = { x: 0, y: 0, w: W, h: imgH }
 
-    let counts = splitCounts(n, o.maxPerPage, o.maxPagesPerProject)
+    // 超过阈值的"大项目"每页多放几张（用户定的：>10 张的项目每页 6 张）
+    const perPage =
+      o.perPageForLarge && n > o.perPageForLarge.over ? o.perPageForLarge.value : o.maxPerPage
+    let counts = splitCounts(n, perPage, o.maxPagesPerProject)
 
     /**
      * 42mm 保护对"4 张挤一页"的唯一例外：

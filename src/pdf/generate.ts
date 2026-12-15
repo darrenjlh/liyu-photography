@@ -484,6 +484,8 @@ export async function generatePortfolio(
     gutter: GUTTER,
     captionH,
     maxPerPage: MAX_PER_PAGE,
+    /** 大项目（>10 张）改用每页 6 张，减少页数、图形更整 */
+    perPageForLarge: { over: 10, value: 6 },
     /** 短边 42mm 保护：排不下就换版式，换不出就报提示，不硬塞 */
     minShort: MIN_SHORT_MM,
     seed: opts.layoutSeed ?? 0,
