@@ -324,17 +324,8 @@ const threeCols: ShapeFn = (items, W, H, gap) => {
 
 /* ---------------------------- 4 张 ---------------------------- */
 
-/** 2×2（上排略高，避免呆板） */
-const fourGrid: ShapeFn = (items, W, H, gap) => {
-  const a = rowOf(items, [0, 1], 0, 0, W, H * 0.54, gap)
-  const b = rowOf(items, [2, 3], 0, 0, W, H - a.h - gap, gap)
-  const total = a.h + gap + b.h
-  const y0 = (H - total) / 2
-  return [
-    ...a.rects.map((r) => ({ ...r, y: y0 })),
-    ...b.rects.map((r) => ({ ...r, y: y0 + a.h + gap })),
-  ]
-}
+/** 2×2（田字中心对称：四格等大，图片格内居中；用户定的——不做上宽下窄的"蝴蝶"变形） */
+const fourGrid: ShapeFn = (items, W, H, gap) => gridCells(items, W, H, gap, 2, 2)
 
 /** 上 1 大 + 下 3（一大三小） */
 const fourTop1: ShapeFn = (items, W, H, gap) => {
